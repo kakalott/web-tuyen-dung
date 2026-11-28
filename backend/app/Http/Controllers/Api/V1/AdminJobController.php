@@ -18,6 +18,34 @@ class AdminJobController extends Controller
     }
 
     /**
+     * GET /api/v1/admin/jobs (Danh sách tin tuyển dụng cho Admin lọc theo tab & search)
+     */
+    public function index(Request $request): JsonResponse
+    {
+        $result = $this->adminService->listJobs([
+            'status'    => $request->query('status', $request->query('tab', 'pending')),
+            'search'    => $request->query('search', ''),
+            'page'      => (int) $request->query('page', 1),
+            'page_size' => (int) $request->query('page_size', 15),
+        ]);
+
+        $paginator = $result['paginator'];
+
+        return response()->json([
+            'data' => [
+                'items'      => JobResource::collection($paginator->items())->resolve($request),
+                'summary'    => $result['summary'],
+                'pagination' => [
+                    'current_page' => $paginator->currentPage(),
+                    'page_size'    => $paginator->perPage(),
+                    'total'        => $paginator->total(),
+                    'last_page'    => $paginator->lastPage(),
+                ],
+            ],
+        ]);
+    }
+
+    /**
      * API-ADM-04: GET /api/v1/admin/jobs/pending
      */
     public function pendingJobs(Request $request): JsonResponse
@@ -85,6 +113,29 @@ class AdminJobController extends Controller
 
         return response()->json([
             'data' => (new JobResource($hiddenJob))->resolve($request),
+        ]);
+    }
+
+    /**
+     * PATCH /api/v1/admin/jobs/{id}/unhide
+     */
+    public function unhide(Request $request, int $id): JsonResponse
+    {
+        $validated = $request->validate([
+            'note' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $job = Job::findOrFail($id);
+        Gate::authorize('unhide', $job);
+
+        $unhiddenJob = $this->adminService->unhideJob(
+            $request->user(),
+            $id,
+            $validated['note'] ?? null
+        );
+
+        return response()->json([
+            'data' => (new JobResource($unhiddenJob))->resolve($request),
         ]);
     }
 }

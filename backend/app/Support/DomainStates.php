@@ -15,11 +15,12 @@ class DomainStates
     public const APP_REJECTED = 'rejected';
     public const APP_WITHDRAWN = 'withdrawn';
 
-    // Interview (4 states)
+    // Interview (5 states)
     public const INT_SCHEDULED = 'scheduled';
     public const INT_CANCELLED = 'cancelled';
     public const INT_COMPLETED = 'completed';
     public const INT_NO_SHOW = 'no_show';
+    public const INT_EXPIRED = 'expired';
 
     // Job Review & Publication
     public const JOB_REV_PENDING = 'pending';
@@ -82,15 +83,23 @@ class DomainStates
 
     public static function canTransitionInterview(string $from, string $to): bool
     {
-        if ($from !== self::INT_SCHEDULED) {
-            return false;
+        if ($from === self::INT_SCHEDULED) {
+            return in_array($to, [
+                self::INT_CANCELLED,
+                self::INT_COMPLETED,
+                self::INT_NO_SHOW,
+                self::INT_EXPIRED,
+            ], true);
         }
 
-        return in_array($to, [
-            self::INT_CANCELLED,
-            self::INT_COMPLETED,
-            self::INT_NO_SHOW,
-        ], true);
+        if ($from === self::INT_EXPIRED) {
+            return in_array($to, [
+                self::INT_COMPLETED,
+                self::INT_NO_SHOW,
+            ], true);
+        }
+
+        return false;
     }
 
     public static function isPublicJob(Job $job): bool

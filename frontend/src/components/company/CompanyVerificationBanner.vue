@@ -50,11 +50,11 @@ const bannerClass = computed(() => {
 });
 
 const icon = computed(() => {
-  if (props.status === 'verified') return '✅';
-  if (props.requestStatus === 'pending') return '⏳';
-  if (props.requestStatus === 'needs_supplement') return '📝';
-  if (isRevokedOrRejected.value) return '🚫';
-  return '⚠️';
+  if (props.status === 'verified') return '';
+  if (props.requestStatus === 'pending') return '';
+  if (props.requestStatus === 'needs_supplement') return '';
+  if (isRevokedOrRejected.value) return '';
+  return '';
 });
 
 const title = computed(() => {

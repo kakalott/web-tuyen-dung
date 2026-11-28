@@ -20,17 +20,17 @@
 
         <div class="header-actions">
           <router-link :to="`/company/jobs/${job.id}/edit`" class="btn-edit">
-            ✏️ Sửa tin
+            Sửa tin
           </router-link>
           <router-link :to="`/company/jobs/${job.id}/applications`" class="btn-view-apps">
-            👥 Xem danh sách ứng viên
+            Xem danh sách ứng viên
           </router-link>
         </div>
       </div>
 
       <!-- Hiển thị lý do từ chối (BR-JOB-03) -->
       <div v-if="job.review_status === 'rejected'" class="alert-box rejected">
-        <h4 class="alert-title">❌ Tin tuyển dụng bị từ chối phê duyệt</h4>
+        <h4 class="alert-title">Tin tuyển dụng bị từ chối phê duyệt</h4>
         <p class="alert-desc">
           <strong>Lý do từ chối:</strong> {{ job.rejection_reason || 'Không có lý do chi tiết.' }}
         </p>
@@ -39,15 +39,23 @@
 
       <!-- Hiển thị lý do bị ẩn (BR-JOB-07) -->
       <div v-if="job.publication_status === 'hidden'" class="alert-box hidden">
-        <h4 class="alert-title">🔒 Tin tuyển dụng đang bị ẩn bởi Admin</h4>
+        <h4 class="alert-title">Tin tuyển dụng đang bị ẩn bởi Admin</h4>
         <p class="alert-desc">
           <strong>Lý do ẩn:</strong> {{ job.hidden_reason || 'Không có lý do chi tiết.' }}
         </p>
       </div>
 
+      <!-- Thông báo tin đã hết hạn -->
+      <div v-if="job.publication_status === 'expired'" class="alert-box hidden">
+        <h4 class="alert-title">⏰ Tin tuyển dụng đã hết hạn hiển thị</h4>
+        <p class="alert-desc">
+          Tin đã qua hạn nộp hồ sơ và không còn hiển thị công khai. Bạn có thể bấm <strong>Sửa tin</strong> để gia hạn hạn nộp mới và gửi duyệt lại.
+        </p>
+      </div>
+
       <!-- Thông báo đang có bản chỉnh sửa chờ duyệt -->
       <div v-if="job.has_pending_revision" class="alert-box revision-pending">
-        <h4 class="alert-title">⏳ Đang có bản chỉnh sửa chờ Admin kiểm duyệt</h4>
+        <h4 class="alert-title">Đang có bản chỉnh sửa chờ Admin kiểm duyệt</h4>
         <p class="alert-desc">
           Bản tin hiện tại vẫn đang hiển thị công khai bình thường. Khi Admin phê duyệt bản chỉnh sửa, nội dung mới sẽ tự động được áp dụng.
         </p>
@@ -55,7 +63,7 @@
 
       <!-- Thông báo lý do từ chối bản chỉnh sửa gần nhất -->
       <div v-else-if="job.revision_rejection_reason" class="alert-box rejected">
-        <h4 class="alert-title">⚠️ Bản chỉnh sửa gần nhất bị từ chối</h4>
+        <h4 class="alert-title">Bản chỉnh sửa gần nhất bị từ chối</h4>
         <p class="alert-desc">
           <strong>Lý do từ chối bản sửa:</strong> {{ job.revision_rejection_reason }}
         </p>

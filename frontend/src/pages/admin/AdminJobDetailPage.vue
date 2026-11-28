@@ -52,7 +52,7 @@
         <!-- Bảng so sánh Bản đang công khai vs Bản đề xuất chỉnh sửa -->
         <div v-if="job.has_pending_revision && job.pending_revision" class="card revision-diff-card">
           <div class="diff-header">
-            <h3 class="diff-title">📝 So sánh bản chỉnh sửa chờ duyệt</h3>
+            <h3 class="diff-title">So sánh bản chỉnh sửa chờ duyệt</h3>
             <span class="diff-time">Gửi lúc: {{ formatDate(job.pending_revision_submitted_at) }}</span>
           </div>
           <p class="diff-subtitle">
@@ -118,58 +118,148 @@
         </div>
       </div>
 
-      <!-- Cột phải: Thao tác phê duyệt / từ chối / ẩn -->
+      <!-- Cột phải: Thao tác phê duyệt / từ chối / ẩn / gỡ ẩn theo 2 trục trạng thái -->
       <div class="side-column">
         <div class="card actions-card">
-          <h3 class="side-title">Hành động kiểm duyệt</h3>
-          <p class="side-desc">Chọn hành động xử lý tin tuyển dụng này theo đúng chính sách nền tảng</p>
+          <h3 class="side-title">Hành động quản trị</h3>
+          <p class="side-desc">Các thao tác được hiển thị đúng theo trạng thái duyệt và trạng thái hiển thị của tin.</p>
 
-          <!-- Nút Phê duyệt -->
-          <button
-            @click="handleApprove"
-            :disabled="submitting"
-            class="btn-action approve"
-          >
-            {{ job.has_pending_revision ? '✓ Duyệt bản chỉnh sửa' : '✓ Phê duyệt tin (Approved)' }}
-          </button>
+          <div v-if="actionMessage" class="action-success-banner">{{ actionMessage }}</div>
 
-          <!-- Nút Từ chối -->
-          <button
-            @click="promptAction('reject')"
-            :disabled="submitting"
-            class="btn-action reject"
-          >
-            {{ job.has_pending_revision ? '✕ Từ chối bản chỉnh sửa' : '✕ Từ chối (Yêu cầu sửa lại)' }}
-          </button>
+          <!-- Trục 1: Kiểm duyệt nội dung (chỉ hiện khi pending hoặc có bản sửa chờ duyệt) -->
+          <template v-if="canReview">
+            <button
+              @click="handleApprove"
+              :disabled="submitting || !isCompanyVerified || isExpired"
+              class="btn-action approve"
+            >
+              {{ job.has_pending_revision ? 'Duyệt bản chỉnh sửa' : 'Phê duyệt tin' }}
+            </button>
 
-          <!-- Nút Ẩn tin vi phạm -->
+            <button
+              @click="promptAction('request_changes')"
+              :disabled="submitting"
+              class="btn-action request-changes"
+            >
+              Yêu cầu cải thiện
+            </button>
+
+            <button
+              @click="promptAction('reject')"
+              :disabled="submitting"
+              class="btn-action reject"
+            >
+              {{ job.has_pending_revision ? '✕ Từ chối bản chỉnh sửa' : 'Từ chối' }}
+            </button>
+
+            <p v-if="!isCompanyVerified" class="unhide-blocker">
+              Không thể phê duyệt tin này vì doanh nghiệp sở hữu chưa được xác minh.
+              <router-link :to="`/admin/companies/${job.company_id}`" class="blocker-link">
+                Xác minh doanh nghiệp trước →
+              </router-link>
+            </p>
+            <p v-else-if="isExpired" class="unhide-blocker">
+              Tin tuyển dụng đã quá hạn nộp hồ sơ nên không thể phê duyệt. Vui lòng yêu cầu doanh nghiệp cập nhật lại hạn nộp.
+            </p>
+          </template>
+
+          <!-- Trục 2: Ẩn tin (chỉ hiện khi approved + active) -->
           <button
+            v-if="canHide"
             @click="promptAction('hide')"
             :disabled="submitting"
             class="btn-action hide"
           >
-            🔒 Ẩn tin (Vi phạm chính sách)
+            Ẩn tin (Vi phạm chính sách)
           </button>
+
+          <!-- Trục 2: Gỡ ẩn / Mở hiển thị lại (chỉ hiện khi approved + hidden) -->
+          <div v-if="isHiddenApproved" class="unhide-panel">
+            <div class="hidden-reason-box">
+              <strong>Lý do đang bị ẩn:</strong>
+              <p>{{ job.hidden_reason || 'Không có lý do chi tiết.' }}</p>
+            </div>
+
+            <button
+              type="button"
+              @click="promptAction('unhide')"
+              :disabled="submitting || !canUnhide"
+              class="btn-action unhide"
+            >
+              Mở hiển thị lại
+            </button>
+
+            <button
+              type="button"
+              @click="promptAction('request_changes')"
+              :disabled="submitting"
+              class="btn-action request-changes"
+            >
+              Yêu cầu cải thiện
+            </button>
+
+            <button
+              type="button"
+              @click="promptAction('reject')"
+              :disabled="submitting"
+              class="btn-action reject"
+            >
+              ✕ Từ chối tin (Chuyển về bị từ chối)
+            </button>
+
+            <p v-if="!isCompanyVerified" class="unhide-blocker">
+              Không thể mở hiển thị lại tin này vì doanh nghiệp đang ở trạng thái chưa xác minh.
+              <router-link :to="`/admin/companies/${job.company_id}`" class="blocker-link">
+                Xác minh doanh nghiệp trước →
+              </router-link>
+            </p>
+            <p v-else-if="isExpired" class="unhide-blocker">
+              Tin tuyển dụng đã quá hạn nộp hồ sơ nên không thể mở hiển thị lại.
+            </p>
+          </div>
+
+          <div v-if="!canReview && !canHide && !isHiddenApproved && job.review_status === 'rejected'" class="rejected-status-box">
+            <strong>Tin đang ở trạng thái Từ chối</strong>
+            <p class="rejected-sub">Chờ doanh nghiệp chỉnh sửa và gửi duyệt lại.</p>
+            <p v-if="job.rejection_reason" class="rejected-reason">
+              <strong>Lý do từ chối:</strong> {{ job.rejection_reason }}
+            </p>
+          </div>
+          <p v-else-if="!canReview && !canHide && !isHiddenApproved" class="no-actions-hint">
+            Tin hiện ở trạng thái {{ job.review_status }} / {{ job.publication_status }}. Không có hành động khả dụng.
+          </p>
         </div>
       </div>
     </div>
 
-    <!-- Confirm Modal Nhập Lý do (bắt buộc khi từ chối hoặc ẩn) -->
+    <!-- Confirm Modal Nhập Lý do / Ghi chú -->
     <div v-if="modalOpen" class="modal-overlay" @click.self="modalOpen = false">
       <div class="modal-card">
         <h3 class="modal-title">
-          {{ modalType === 'reject' ? 'Lý do từ chối phê duyệt tin' : 'Lý do ẩn tin tuyển dụng vi phạm' }}
+          {{
+            modalType === 'reject'
+              ? 'Lý do từ chối phê duyệt tin'
+              : modalType === 'request_changes'
+                ? 'Yêu cầu cải thiện nội dung tin'
+                : modalType === 'hide'
+                  ? 'Lý do ẩn tin tuyển dụng vi phạm'
+                  : 'Mở hiển thị lại tin tuyển dụng'
+          }}
         </h3>
         <p class="modal-subtitle">
-          Lý do này sẽ được gửi thông báo trực tiếp tới doanh nghiệp qua hệ thống (API-NOTI-01).
+          {{
+            modalType === 'unhide'
+              ? 'Tin tuyển dụng sẽ quay về trạng thái Đang hoạt động và thông báo cho doanh nghiệp.'
+              : 'Lý do này sẽ được gửi thông báo trực tiếp tới doanh nghiệp qua hệ thống (API-NOTI-01).'
+          }}
         </p>
 
         <textarea
           v-model="reasonText"
           rows="4"
           class="modal-textarea"
-          placeholder="Bắt buộc nhập lý do chi tiết..."
-          required
+          :placeholder="modalType === 'unhide' ? 'Ghi chú cho doanh nghiệp (tùy chọn)...' : 'Bắt buộc nhập lý do chi tiết...'"
+          :required="modalType !== 'unhide'"
         ></textarea>
 
         <div v-if="modalError" class="modal-error">{{ modalError }}</div>
@@ -179,10 +269,10 @@
           <button
             type="button"
             @click="submitAction"
-            :disabled="submitting || !reasonText.trim()"
+            :disabled="submitting || (modalType !== 'unhide' && !reasonText.trim())"
             :class="['btn-confirm', modalType]"
           >
-            {{ submitting ? 'Đang gửi...' : 'Xác nhận xử lý' }}
+            {{ submitting ? 'Đang gửi...' : modalType === 'unhide' ? 'Xác nhận mở hiển thị lại' : 'Xác nhận xử lý' }}
           </button>
         </div>
       </div>
@@ -191,7 +281,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { adminApi } from '@/services/adminApi';
 import StatusBadge from '@/components/common/StatusBadge.vue';
@@ -204,6 +294,27 @@ const job = ref(null);
 const loading = ref(true);
 const submitting = ref(false);
 const error = ref('');
+const actionMessage = ref('');
+
+const canReview = computed(
+  () => job.value?.review_status === 'pending' || Boolean(job.value?.has_pending_revision)
+);
+const canHide = computed(
+  () => job.value?.review_status === 'approved' && job.value?.publication_status === 'active'
+);
+const isHiddenApproved = computed(
+  () => job.value?.review_status === 'approved' && job.value?.publication_status === 'hidden'
+);
+const isCompanyVerified = computed(
+  () => job.value?.company?.verification_status === 'verified'
+);
+const isExpired = computed(() =>
+  job.value?.publication_status === 'expired'
+  || Boolean(job.value?.expires_at && new Date(job.value.expires_at) <= new Date())
+);
+const canUnhide = computed(
+  () => isHiddenApproved.value && isCompanyVerified.value && !isExpired.value
+);
 
 const modalOpen = ref(false);
 const modalType = ref('');
@@ -215,7 +326,8 @@ const loadJob = async () => {
   error.value = '';
   try {
     const res = await adminApi.getJobDetail(jobId);
-    job.value = res.data?.job || res.data?.data || res.data;
+    const payload = res?.data?.job ?? res?.data?.data ?? res?.data ?? null;
+    job.value = payload;
   } catch (err) {
     error.value = err.message || 'Không thể tải chi tiết tin tuyển dụng.';
   } finally {
@@ -245,27 +357,40 @@ const promptAction = (type) => {
 };
 
 const submitAction = async () => {
-  if (!reasonText.value.trim()) {
+  if (modalType.value !== 'unhide' && !reasonText.value.trim()) {
     modalError.value = 'Vui lòng nhập lý do cụ thể.';
     return;
   }
   submitting.value = true;
   modalError.value = '';
   try {
-    if (modalType.value === 'reject') {
+    if (modalType.value === 'reject' || modalType.value === 'request_changes') {
       await adminApi.reviewJob(jobId, {
-        decision: 'reject',
+        decision: modalType.value,
         reason: reasonText.value.trim(),
       });
-      alert('Đã từ chối tin tuyển dụng.');
-    } else {
+      alert(
+        modalType.value === 'request_changes'
+          ? 'Đã gửi yêu cầu cải thiện tin tới doanh nghiệp.'
+          : 'Đã từ chối tin tuyển dụng.'
+      );
+      modalOpen.value = false;
+      router.push('/admin/jobs');
+    } else if (modalType.value === 'hide') {
       await adminApi.hideJob(jobId, {
         reason: reasonText.value.trim(),
       });
       alert('Đã ẩn tin tuyển dụng vi phạm.');
+      modalOpen.value = false;
+      router.push('/admin/jobs');
+    } else if (modalType.value === 'unhide') {
+      await adminApi.unhideJob(jobId, {
+        note: reasonText.value.trim() || null,
+      });
+      modalOpen.value = false;
+      actionMessage.value = 'Đã mở hiển thị lại tin tuyển dụng thành công!';
+      await loadJob();
     }
-    modalOpen.value = false;
-    router.push('/admin/jobs');
   } catch (err) {
     modalError.value = err.message || 'Thao tác không thành công.';
   } finally {
@@ -622,5 +747,102 @@ onMounted(loadJob);
 .diff-new.changed {
   background: #fefce8;
   border: 1px solid #fde047;
+}
+
+.action-success-banner {
+  background: #dcfce7;
+  color: #166534;
+  border: 1px solid #bbf7d0;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.375rem;
+  font-size: 0.82rem;
+  margin-bottom: 0.75rem;
+}
+
+.unhide-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.hidden-reason-box {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.375rem;
+  font-size: 0.82rem;
+}
+
+.hidden-reason-box p {
+  margin: 0.25rem 0 0;
+}
+
+.btn-action.unhide {
+  background-color: #16a34a;
+  color: #ffffff;
+}
+
+.btn-action.unhide:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-action.request-changes {
+  background-color: #fffbeb;
+  color: #b45309;
+  border: 1px solid #fcd34d;
+}
+
+.btn-confirm.request_changes {
+  background-color: #d97706;
+}
+
+.btn-confirm.unhide {
+  background-color: #16a34a;
+}
+
+.unhide-blocker {
+  margin: 0;
+  font-size: 0.8rem;
+  color: #b45309;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  padding: 0.55rem 0.7rem;
+  border-radius: 0.375rem;
+}
+
+.blocker-link {
+  display: inline-block;
+  margin-top: 0.25rem;
+  color: #0284c7;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.no-actions-hint {
+  margin: 0;
+  font-size: 0.82rem;
+  color: #64748b;
+}
+
+.rejected-status-box {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 0.375rem;
+  padding: 0.75rem;
+  color: #991b1b;
+  font-size: 0.85rem;
+}
+
+.rejected-sub {
+  margin: 0.25rem 0 0;
+  font-size: 0.8rem;
+}
+
+.rejected-reason {
+  margin: 0.45rem 0 0;
+  font-size: 0.82rem;
+  color: #7f1d1d;
 }
 </style>

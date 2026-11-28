@@ -313,23 +313,29 @@ class MatchingService
         $applications = $query->get();
 
         // Tính hoặc nạp điểm match cho từng hồ sơ (nếu chưa có)
+        $aiUnavailable = false;
         foreach ($applications as $app) {
-            try {
-                $match = $this->calculate($app->cv_id, $job->id, $app->id);
-                $app->setRelation('latestMatchResult', $match);
-                $app->setAttribute('score_stale', false);
-            } catch (RuntimeException $e) {
-                // Nếu AI service tạm thời gián đoạn, giữ nguyên latestMatchResult = null (không gán giả 0)
-                $existing = AIMatchResult::with(['matchResultSkills.skill'])
-                    ->where('cv_id', $app->cv_id)
-                    ->where('job_id', $job->id)
-                    ->latest('computed_at')
-                    ->latest('id')
-                    ->first();
-
-                $app->setRelation('latestMatchResult', $existing);
-                $app->setAttribute('score_stale', $existing !== null);
+            if (!$aiUnavailable) {
+                try {
+                    $match = $this->calculate($app->cv_id, $job->id, $app->id);
+                    $app->setRelation('latestMatchResult', $match);
+                    $app->setAttribute('score_stale', false);
+                    continue;
+                } catch (RuntimeException $e) {
+                    $aiUnavailable = true;
+                }
             }
+
+            // Nếu AI service tạm thời gián đoạn, giữ nguyên latestMatchResult = null hoặc bản cũ (không gán giả 0)
+            $existing = AIMatchResult::with(['matchResultSkills.skill'])
+                ->where('cv_id', $app->cv_id)
+                ->where('job_id', $job->id)
+                ->latest('computed_at')
+                ->latest('id')
+                ->first();
+
+            $app->setRelation('latestMatchResult', $existing);
+            $app->setAttribute('score_stale', $existing !== null);
         }
 
         $sorted = $applications->sort(function (Application $a, Application $b) {
@@ -355,12 +361,15 @@ class MatchingService
         $pageSize = min(50, max(1, (int) ($filters['page_size'] ?? 10)));
         $total = $sorted->count();
 
-        return new PaginatorInstance(
+        $paginator = new PaginatorInstance(
             $sorted->forPage($page, $pageSize)->values(),
             $total,
             $pageSize,
             $page
         );
+        $paginator->ai_unavailable = $aiUnavailable;
+
+        return $paginator;
     }
 
     /**

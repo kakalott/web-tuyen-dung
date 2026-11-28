@@ -157,10 +157,12 @@ Route::prefix('v1')->group(function () {
                 Route::patch('/companies/{companyId}/verification', [AdminCompanyController::class, 'verify'])->whereNumber('companyId');
 
                 // API-ADM-04..07
+                Route::get('/jobs', [AdminJobController::class, 'index']);
                 Route::get('/jobs/pending', [AdminJobController::class, 'pendingJobs']);
                 Route::get('/jobs/{id}', [AdminJobController::class, 'showJob'])->whereNumber('id');
                 Route::patch('/jobs/{id}/review', [AdminJobController::class, 'reviewJob'])->whereNumber('id');
                 Route::patch('/jobs/{id}/hide', [AdminJobController::class, 'hideJob'])->whereNumber('id');
+                Route::patch('/jobs/{id}/unhide', [AdminJobController::class, 'unhide'])->whereNumber('id');
 
                 // --- ADMIN CATALOG ROUTES (PHASE 12: API-CAT-01..05 & API-CAT-07..09) ---
                 Route::prefix('catalog')->group(function () {

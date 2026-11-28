@@ -147,10 +147,10 @@
         <div class="card-header">
           <div>
             <h3 class="card-title">Kỹ năng tổng hợp từ các CV đã xác nhận</h3>
-            <p class="section-desc">Kỹ năng được AI tự động lọc và gắn trực tiếp theo từng CV của bạn</p>
+            <p class="section-desc">Kỹ năng được hệ thống tự động tổng hợp theo từng CV của bạn</p>
           </div>
           <router-link to="/candidate/cvs" class="btn-manage-cv-skills">
-            📄 Quản lý trong CV →
+            Quản lý trong CV →
           </router-link>
         </div>
 

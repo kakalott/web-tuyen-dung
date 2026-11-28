@@ -2,7 +2,7 @@
   <div class="register-page">
     <div class="card">
       <h2 class="title">Đăng ký tài khoản</h2>
-      <p class="subtitle">Bắt đầu kết nối việc làm và ứng viên thông minh cùng AI</p>
+      <p class="subtitle">Bắt đầu kết nối việc làm và ứng viên phù hợp</p>
 
       <div v-if="errorMessage" class="error-banner" role="alert">
         {{ errorMessage }}

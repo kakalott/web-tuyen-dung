@@ -130,15 +130,15 @@ const handleMarkAllRead = async () => {
 
 const eventLabel = (type) => {
   const map = {
-    'job.approved': '✅ Tin tuyển dụng được duyệt',
-    'job.rejected': '❌ Tin tuyển dụng bị từ chối',
-    'job.hidden': '🔒 Tin tuyển dụng bị ẩn',
-    'application.created': '📨 Nhận đơn ứng tuyển mới',
-    'application.status_changed': '🔄 Trạng thái đơn thay đổi',
+    'job.approved': 'Tin tuyển dụng được duyệt',
+    'job.rejected': 'Tin tuyển dụng bị từ chối',
+    'job.hidden': 'Tin tuyển dụng bị ẩn',
+    'application.created': 'Nhận đơn ứng tuyển mới',
+    'application.status_changed': 'Trạng thái đơn thay đổi',
     'application.withdrawn': '↩️ Đơn ứng tuyển đã rút',
-    'interview.created': '📅 Lịch phỏng vấn mới',
-    'interview.updated': '✏️ Cập nhật lịch phỏng vấn',
-    'interview.cancelled': '🚫 Hủy lịch phỏng vấn',
+    'interview.created': 'Lịch phỏng vấn mới',
+    'interview.updated': 'Cập nhật lịch phỏng vấn',
+    'interview.cancelled': 'Hủy lịch phỏng vấn',
   };
   return map[type] || type;
 };

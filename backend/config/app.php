@@ -123,4 +123,6 @@ return [
         'store' => env('APP_MAINTENANCE_STORE', 'database'),
     ],
 
+    'interview_expire_grace_minutes' => (int) env('INTERVIEW_EXPIRE_GRACE_MINUTES', 0),
+
 ];

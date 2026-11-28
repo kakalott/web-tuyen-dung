@@ -15,21 +15,20 @@
         <label>Trạng thái hồ sơ:</label>
         <select v-model="filters.status" @change="loadApplicants" class="select-filter">
           <option value="">Tất cả trạng thái</option>
-          <option value="pending">Chờ xử lý (pending)</option>
-          <option value="reviewing">Đang xem xét (reviewing)</option>
-          <option value="interview">Phỏng vấn (interview)</option>
-          <option value="passed">Đạt tuyển dụng (passed)</option>
-          <option value="rejected">Từ chối (rejected)</option>
-          <option value="withdrawn">Đã rút (withdrawn)</option>
+          <option value="pending">Chờ xử lý</option>
+          <option value="reviewing">Đang xem xét</option>
+          <option value="interview">Phỏng vấn</option>
+          <option value="passed">Đạt tuyển dụng</option>
+          <option value="rejected">Từ chối</option>
+          <option value="withdrawn">Đã rút</option>
         </select>
       </div>
 
       <div class="filter-group">
         <label>Sắp xếp theo:</label>
-        <!-- AI-004: Sort MatchScore desc (BR-AI-07) -->
         <select v-model="filters.sort" @change="loadApplicants" class="select-filter sort-select">
-          <option value="applied_desc">Mới nhất (Ngày nộp giảm dần)</option>
-          <option value="match_desc">Điểm AI MatchScore (Cao → Thấp)</option>
+          <option value="applied_desc">Mới nhất</option>
+          <option value="match_desc">Độ phù hợp cao nhất</option>
         </select>
       </div>
     </div>
@@ -48,7 +47,7 @@
             <th>Ứng viên</th>
             <th>Ngày nộp</th>
             <th>Trạng thái</th>
-            <th>Match Score (AI)</th>
+            <th>Độ phù hợp</th>
             <th class="col-actions">Thao tác</th>
           </tr>
         </thead>
@@ -69,7 +68,16 @@
                 <span v-if="app.match_score !== null && app.match_score !== undefined" class="score-val">
                   {{ app.match_score }}%
                 </span>
-                <span v-else class="score-na">Chưa tính</span>
+                <span v-else class="score-na">Chưa có điểm</span>
+
+                <span
+                  v-if="app.match_score !== null && app.match_score !== undefined"
+                  class="coverage-hint"
+                >
+                  ({{ app.skill_coverage !== null && app.skill_coverage !== undefined
+                    ? `Kỹ năng: ${Math.round(app.skill_coverage * 100)}%`
+                    : 'Không áp dụng' }})
+                </span>
 
                 <!-- Cảnh báo nếu JD hoặc CV thay đổi khiến điểm lạc hậu -->
                 <span
@@ -77,7 +85,7 @@
                   class="stale-badge"
                   title="Điểm có thể chưa cập nhật do tin tuyển dụng hoặc CV vừa thay đổi"
                 >
-                  Cũ
+                  Điểm cũ (JD đã thay đổi)
                 </span>
               </div>
             </td>
@@ -88,7 +96,7 @@
                   class="btn-row-cv"
                   title="Xem CV gốc & bắt đầu xem xét"
                 >
-                  📄 CV
+                  Xem CV
                 </button>
                 <router-link
                   :to="`/company/applications/${app.id}`"
@@ -190,7 +198,7 @@ const loadApplicants = async () => {
 
 const handleViewCv = async (appId) => {
   try {
-    const blob = await applicationApi.downloadCompanyApplicationCv(appId);
+    const blob = await applicationApi.viewCompanyApplicationCv(appId);
     const url = window.URL.createObjectURL(blob);
     window.open(url, '_blank');
   } catch (err) {

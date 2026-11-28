@@ -134,7 +134,7 @@
           </button>
         </div>
         <p v-else class="locked-note">
-          🔒 Hồ sơ đã được phê duyệt nên giấy tờ pháp lý được khóa để đảm bảo tính toàn vẹn.
+          Hồ sơ đã được phê duyệt nên giấy tờ pháp lý được khóa để đảm bảo tính toàn vẹn.
         </p>
 
         <!-- Danh sách tài liệu đã tải -->
@@ -176,8 +176,8 @@
               submittingVerification
                 ? 'Đang gửi hồ sơ...'
                 : profile.verification_request_status === 'not_submitted'
-                  ? '📤 Gửi yêu cầu xác minh'
-                  : '🔄 Cập nhật & Gửi lại hồ sơ'
+                  ? 'Gửi yêu cầu xác minh'
+                  : 'Cập nhật & Gửi lại hồ sơ'
             }}
           </button>
         </div>

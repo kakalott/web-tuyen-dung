@@ -16,13 +16,22 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class ApplicationService
 {
-    public function __construct(private ?MatchingService $matchingService = null)
-    {
+    public function __construct(
+        private ?MatchingService $matchingService = null,
+        private ?ExpirationSyncService $expirationSync = null
+    ) {
     }
+
+    private function syncExpirations(): ExpirationSyncService
+    {
+        return $this->expirationSync ??= app(ExpirationSyncService::class);
+    }
+
     /**
      * APP-001 (API-APP-01): Ứng viên nộp CV vào tin tuyển dụng hợp lệ.
      */
@@ -32,6 +41,8 @@ class ApplicationService
         if (!$candidateProfile) {
             throw new HttpException(403, 'Tài khoản chưa có hồ sơ ứng viên.');
         }
+
+        $this->syncExpirations()->syncExpiredJobs(null, $jobId);
 
         try {
             return DB::transaction(function () use ($actor, $candidateProfile, $jobId, $cvId) {
@@ -122,6 +133,8 @@ class ApplicationService
      */
     public function listForCandidate(User $actor, array $filters): LengthAwarePaginator
     {
+        $this->syncExpirations()->syncExpiredInterviews(null, null, $actor->id);
+
         $candidateProfileId = $actor->candidateProfile->id;
         $pageSize = (int) ($filters['page_size'] ?? 15);
 
@@ -145,6 +158,8 @@ class ApplicationService
      */
     public function detailForCandidate(Application $application): Application
     {
+        $this->syncExpirations()->syncExpiredInterviews($application->id);
+
         return $application->load([
             'job.company',
             'cv',
@@ -226,6 +241,8 @@ class ApplicationService
      */
     public function listForJob(Job $job, array $filters): LengthAwarePaginator
     {
+        $this->syncExpirations()->syncExpiredInterviews(null, $job->company_id);
+
         $sort = $filters['sort'] ?? 'applied_desc';
 
         if ($sort === 'match_desc' && $this->matchingService) {
@@ -245,8 +262,10 @@ class ApplicationService
             ->orderByDesc('id')
             ->paginate($pageSize);
 
-        // Gắn điểm match đã lưu (nếu có) và cờ score_stale cho từng hồ sơ
-        $paginator->getCollection()->transform(function (Application $app) use ($job) {
+        // Gắn điểm match đã lưu (hoặc tự động tính bù ngoài DB transaction nếu thiếu/cũ)
+        $aiUnavailable = false;
+
+        $paginator->getCollection()->transform(function (Application $app) use ($job, &$aiUnavailable) {
             $latestMatch = AIMatchResult::with(['matchResultSkills.skill'])
                 ->where('cv_id', $app->cv_id)
                 ->where('job_id', $job->id)
@@ -254,25 +273,41 @@ class ApplicationService
                 ->latest('id')
                 ->first();
 
-            $app->setRelation('latestMatchResult', $latestMatch);
+            $latestExtraction = CVExtraction::with('skills')
+                ->where('cv_id', $app->cv_id)
+                ->where('review_status', 'confirmed')
+                ->latest('confirmed_at')
+                ->first();
 
+            $isStale = false;
             if ($latestMatch && $this->matchingService) {
-                $latestExtraction = CVExtraction::with('skills')
-                    ->where('cv_id', $app->cv_id)
-                    ->where('review_status', 'confirmed')
-                    ->latest('confirmed_at')
-                    ->first();
-
                 $isStale = $latestExtraction
                     ? $this->matchingService->isResultStale($latestMatch, $latestExtraction, $job)
                     : true;
-                $app->setAttribute('score_stale', $isStale);
-            } else {
-                $app->setAttribute('score_stale', false);
             }
+
+            if (($latestMatch === null || $isStale) && $this->matchingService && !$aiUnavailable && $latestExtraction) {
+                try {
+                    $latestMatch = $this->matchingService->calculate($app->cv_id, $job->id, $app->id);
+                    $isStale = false;
+                } catch (\Throwable $e) {
+                    Log::warning('ai_match_auto_backfill_failed', [
+                        'application_id' => $app->id,
+                        'job_id'         => $job->id,
+                        'cv_id'          => $app->cv_id,
+                        'error'          => $e->getMessage(),
+                    ]);
+                    $aiUnavailable = true;
+                }
+            }
+
+            $app->setRelation('latestMatchResult', $latestMatch);
+            $app->setAttribute('score_stale', $isStale);
 
             return $app;
         });
+
+        $paginator->ai_unavailable = $aiUnavailable;
 
         return $paginator;
     }
@@ -282,7 +317,9 @@ class ApplicationService
      */
     public function detailForCompany(Application $application): Application
     {
-        return $application->load([
+        $this->syncExpirations()->syncExpiredInterviews($application->id);
+
+        $loaded = $application->load([
             'candidateProfile.user',
             'candidateProfile.educations',
             'candidateProfile.experiences',
@@ -293,6 +330,41 @@ class ApplicationService
             'interviews'      => fn ($q) => $q->orderBy('scheduled_at')->orderBy('id'),
             'latestMatchResult.matchResultSkills.skill',
         ]);
+
+        $latestMatch = $loaded->latestMatchResult;
+        $latestExtraction = CVExtraction::with('skills')
+            ->where('cv_id', $loaded->cv_id)
+            ->where('review_status', 'confirmed')
+            ->latest('confirmed_at')
+            ->first();
+
+        $isStale = false;
+        if ($latestMatch && $this->matchingService && $loaded->job) {
+            $isStale = $latestExtraction
+                ? $this->matchingService->isResultStale($latestMatch, $latestExtraction, $loaded->job)
+                : true;
+        }
+
+        if (($latestMatch === null || $isStale) && $this->matchingService && $latestExtraction && $loaded->job) {
+            try {
+                $calculated = $this->matchingService->calculate($loaded->cv_id, $loaded->job_id, $loaded->id);
+                $loaded->setRelation('latestMatchResult', $calculated->load('matchResultSkills.skill'));
+                $isStale = false;
+            } catch (\Throwable $e) {
+                Log::warning('ai_match_detail_backfill_failed', [
+                    'application_id' => $loaded->id,
+                    'job_id'         => $loaded->job_id,
+                    'cv_id'          => $loaded->cv_id,
+                    'error'          => $e->getMessage(),
+                ]);
+            }
+        }
+
+        if ($loaded->latestMatchResult) {
+            $loaded->latestMatchResult->setAttribute('score_stale', $isStale);
+        }
+
+        return $loaded;
     }
 
     /**
@@ -300,6 +372,8 @@ class ApplicationService
      */
     public function changeStatus(User $actor, int $id, string $next, ?string $note = null): Application
     {
+        $this->syncExpirations()->syncExpiredInterviews($id);
+
         return DB::transaction(function () use ($actor, $id, $next, $note) {
             // 1. Khóa dòng application trước khi kiểm tra trạng thái
             $application = Application::with(['job.company', 'candidateProfile'])

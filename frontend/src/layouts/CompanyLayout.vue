@@ -6,10 +6,10 @@
       </div>
       <nav class="sidebar-nav">
         <router-link to="/company/profile" class="nav-item" active-class="active">
-          <span>🏢</span> Hồ sơ Công ty
+          Hồ sơ Công ty
         </router-link>
         <router-link to="/company/jobs" class="nav-item" active-class="active">
-          <span>💼</span> Quản lý Tin tuyển dụng
+          Quản lý Tin tuyển dụng
         </router-link>
       </nav>
       <div class="sidebar-footer">

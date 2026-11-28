@@ -6,19 +6,19 @@
       </div>
       <nav class="sidebar-nav">
         <router-link to="/candidate/profile" class="nav-item" active-class="active">
-          <span>📋</span> Hồ sơ cá nhân
+          Hồ sơ cá nhân
         </router-link>
         <router-link to="/candidate/cvs" class="nav-item" active-class="active">
-          <span>📄</span> Quản lý CV
+          Quản lý CV
         </router-link>
         <router-link to="/candidate/applications" class="nav-item" active-class="active">
-          <span>📨</span> Đơn ứng tuyển
+          Đơn ứng tuyển
         </router-link>
         <router-link to="/candidate/recommendations" class="nav-item" active-class="active">
-          <span>🤖</span> AI gợi ý việc làm
+          Gợi ý việc làm
         </router-link>
         <router-link to="/candidate/notifications" class="nav-item" active-class="active">
-          <span>🔔</span> Thông báo
+          Thông báo
         </router-link>
       </nav>
       <div class="sidebar-footer">

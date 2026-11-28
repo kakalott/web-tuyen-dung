@@ -22,6 +22,15 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 class AdminService
 {
     public const REVOKED_HIDDEN_PREFIX = 'Doanh nghiệp bị thu hồi xác minh:';
+
+    public function __construct(private ?ExpirationSyncService $expirationSync = null)
+    {
+    }
+
+    private function syncExpirations(): ExpirationSyncService
+    {
+        return $this->expirationSync ??= app(ExpirationSyncService::class);
+    }
     /**
      * Danh sách doanh nghiệp tổng hợp theo tab (unverified | verified | all) kèm Risk Metrics.
      */
@@ -388,10 +397,73 @@ class AdminService
     }
 
     /**
+     * Danh sách tin tuyển dụng cho Admin theo tab (pending | hidden | active | rejected | all).
+     */
+    public function listJobs(array $filters = []): array
+    {
+        $this->syncExpirations()->syncExpiredJobs();
+
+        $status = (string) ($filters['status'] ?? 'pending');
+        $search = trim((string) ($filters['search'] ?? ''));
+        $page = max(1, (int) ($filters['page'] ?? 1));
+        $safePageSize = max(1, min(100, (int) ($filters['page_size'] ?? 15)));
+
+        $query = Job::query()
+            ->with([
+                'company:id,company_name,verification_status',
+                'jobGroup:id,name',
+                'employmentType:id,name',
+                'workMode:id,name',
+                'seniorityLevel:id,name',
+            ]);
+
+        if ($status === 'pending') {
+            $query->where(function ($q) {
+                $q->where('review_status', 'pending')
+                    ->orWhereNotNull('pending_revision_payload');
+            });
+        } elseif ($status === 'hidden') {
+            $query->where('publication_status', 'hidden');
+        } elseif ($status === 'active') {
+            $query->where('review_status', 'approved')
+                ->where('publication_status', 'active');
+        } elseif ($status === 'rejected') {
+            $query->where('review_status', 'rejected');
+        } elseif ($status === 'expired') {
+            $query->where('publication_status', 'expired');
+        }
+
+        if ($search !== '') {
+            $escaped = addcslashes($search, '%_\\');
+            $query->where(function ($q) use ($escaped) {
+                $q->where('title', 'like', "%{$escaped}%")
+                    ->orWhereHas('company', fn ($cq) => $cq->where('company_name', 'like', "%{$escaped}%"));
+            });
+        }
+
+        $paginator = $query->orderByDesc('id')->paginate($safePageSize, ['*'], 'page', $page);
+
+        return [
+            'paginator' => $paginator,
+            'summary'   => [
+                'pending_total' => Job::where(function ($q) {
+                    $q->where('review_status', 'pending')->orWhereNotNull('pending_revision_payload');
+                })->count(),
+                'hidden_total'   => Job::where('publication_status', 'hidden')->count(),
+                'active_total'   => Job::where('review_status', 'approved')->where('publication_status', 'active')->count(),
+                'rejected_total' => Job::where('review_status', 'rejected')->count(),
+                'expired_total'  => Job::where('publication_status', 'expired')->count(),
+            ],
+        ];
+    }
+
+    /**
      * ADM-002 (API-ADM-04): Danh sách tin tuyển dụng đang chờ duyệt.
      */
     public function listPendingJobs(array $filters = []): LengthAwarePaginator
     {
+        $this->syncExpirations()->syncExpiredJobs();
+
         $pageSize = (int) ($filters['page_size'] ?? 10);
 
         return Job::query()
@@ -415,6 +487,8 @@ class AdminService
      */
     public function showJob(int $jobId): Job
     {
+        $this->syncExpirations()->syncExpiredJobs(null, $jobId);
+
         return Job::query()
             ->with([
                 'company:id,user_id,company_name,verification_status',
@@ -439,12 +513,20 @@ class AdminService
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if ($job->review_status !== 'pending' && !$job->hasPendingRevision()) {
+            $isPending = $job->review_status === 'pending';
+            $hasRevision = $job->hasPendingRevision();
+            $isHiddenApproved = $job->review_status === 'approved' && $job->publication_status === 'hidden';
+
+            if ($decision === 'approve' && !$isPending && !$hasRevision) {
                 throw new HttpException(409, 'STATE_CONFLICT: Chỉ có thể kiểm duyệt tin đang ở trạng thái chờ duyệt (pending) hoặc có bản chỉnh sửa chờ duyệt.');
             }
 
-            // Nhánh 1: Duyệt / Từ chối bản chỉnh sửa của tin đang công khai (BR-JOB-04)
-            if ($job->review_status === 'approved' && $job->hasPendingRevision()) {
+            if (in_array($decision, ['reject', 'request_changes'], true) && !$isPending && !$hasRevision && !$isHiddenApproved) {
+                throw new HttpException(409, 'STATE_CONFLICT: Chỉ có thể từ chối hoặc yêu cầu cải thiện tin đang chờ duyệt, có bản sửa chờ duyệt hoặc đang bị ẩn.');
+            }
+
+            // Nhánh 1: Duyệt / Từ chối / Yêu cầu cải thiện bản chỉnh sửa của tin đang công khai (BR-JOB-04)
+            if ($job->review_status === 'approved' && $hasRevision) {
                 $payload = $job->pending_revision_payload;
 
                 if ($decision === 'approve') {
@@ -490,7 +572,7 @@ class AdminService
                 } else {
                     $cleanReason = trim((string) $reason);
                     if ($cleanReason === '') {
-                        throw new HttpException(422, 'Vui lòng nhập lý do từ chối bản chỉnh sửa tin tuyển dụng.');
+                        throw new HttpException(422, 'Vui lòng nhập lý do từ chối hoặc yêu cầu cải thiện bản chỉnh sửa.');
                     }
 
                     $job->pending_revision_payload      = null;
@@ -498,10 +580,13 @@ class AdminService
                     $job->revision_rejection_reason     = $cleanReason;
                     $job->save();
 
+                    $isReqChanges = $decision === 'request_changes';
                     Notification::create([
                         'user_id'      => $job->company->user_id,
-                        'event_type'   => 'job.revision_rejected',
-                        'content'      => "Bản chỉnh sửa cho tin \"{$job->title}\" bị từ chối (bản tin cũ vẫn đang hiển thị). Lý do: {$cleanReason}",
+                        'event_type'   => $isReqChanges ? 'job.changes_requested' : 'job.revision_rejected',
+                        'content'      => $isReqChanges
+                            ? "Quản trị viên yêu cầu cải thiện bản sửa tin \"{$job->title}\". Lý do: {$cleanReason}. Vui lòng chỉnh sửa và gửi duyệt lại."
+                            : "Bản chỉnh sửa cho tin \"{$job->title}\" bị từ chối (bản tin cũ vẫn đang hiển thị). Lý do: {$cleanReason}",
                         'related_type' => 'job',
                         'related_id'   => $job->id,
                         'created_at'   => now(),
@@ -511,21 +596,25 @@ class AdminService
                 return $job->fresh();
             }
 
-            // Nhánh 2: Duyệt / Từ chối tin mới (pending)
+            // Nhánh 2: Duyệt / Từ chối / Yêu cầu cải thiện tin mới (pending) hoặc tin đang ẩn (approved + hidden)
             if ($decision === 'approve') {
                 if (!$job->company || $job->company->verification_status !== 'verified') {
                     throw new HttpException(409, 'STATE_CONFLICT: Không thể duyệt tin vì doanh nghiệp sở hữu chưa được xác minh.');
                 }
 
                 if ($job->expires_at !== null && $job->expires_at->lte(now())) {
-                    throw new HttpException(409, 'STATE_CONFLICT: Không thể duyệt tin đã quá hạn nộp hồ sơ.');
+                    throw new HttpException(409, 'STATE_CONFLICT: Tin tuyển dụng đã quá hạn nộp hồ sơ, vui lòng yêu cầu doanh nghiệp cập nhật lại hạn nộp.');
                 }
 
-                $job->review_status      = 'approved';
-                $job->publication_status = 'active';
-                $job->rejection_reason   = null;
-                $job->reviewed_by        = $admin->id;
-                $job->reviewed_at        = now();
+                $job->review_status                 = 'approved';
+                $job->publication_status            = 'active';
+                $job->rejection_reason              = null;
+                $job->hidden_reason                 = null;
+                $job->pending_revision_payload      = null;
+                $job->pending_revision_submitted_at = null;
+                $job->revision_rejection_reason     = null;
+                $job->reviewed_by                   = $admin->id;
+                $job->reviewed_at                   = now();
                 $job->save();
 
                 Notification::create([
@@ -539,20 +628,24 @@ class AdminService
             } else {
                 $cleanReason = trim((string) $reason);
                 if ($cleanReason === '') {
-                    throw new HttpException(422, 'Vui lòng nhập lý do từ chối tin tuyển dụng.');
+                    throw new HttpException(422, 'Vui lòng nhập lý do từ chối hoặc yêu cầu cải thiện tin tuyển dụng.');
                 }
 
                 $job->review_status      = 'rejected';
                 $job->publication_status = 'not_public';
                 $job->rejection_reason   = $cleanReason;
+                $job->hidden_reason      = null;
                 $job->reviewed_by        = $admin->id;
                 $job->reviewed_at        = now();
                 $job->save();
 
+                $isReqChanges = $decision === 'request_changes';
                 Notification::create([
                     'user_id'      => $job->company->user_id,
-                    'event_type'   => 'job.rejected',
-                    'content'      => "Tin tuyển dụng \"{$job->title}\" bị từ chối. Lý do: {$cleanReason}",
+                    'event_type'   => $isReqChanges ? 'job.changes_requested' : 'job.rejected',
+                    'content'      => $isReqChanges
+                        ? "Quản trị viên yêu cầu cải thiện tin \"{$job->title}\". Lý do: {$cleanReason}. Vui lòng chỉnh sửa và gửi duyệt lại."
+                        : "Tin tuyển dụng \"{$job->title}\" đã bị từ chối. Lý do: {$cleanReason}.",
                     'related_type' => 'job',
                     'related_id'   => $job->id,
                     'created_at'   => now(),
@@ -598,6 +691,68 @@ class AdminService
             }
 
             return $job->fresh();
+        });
+    }
+
+    /**
+     * Gỡ ẩn / Mở hiển thị lại tin tuyển dụng đã duyệt (publication_status: hidden -> active).
+     */
+    public function unhideJob(User $admin, int $jobId, ?string $note = null): Job
+    {
+        return DB::transaction(function () use ($admin, $jobId, $note) {
+            /** @var Job $job */
+            $job = Job::with('company')
+                ->where('id', $jobId)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($job->publication_status !== 'hidden') {
+                throw new HttpException(409, 'STATE_CONFLICT: Chỉ có thể mở hiển thị lại các tin đang ở trạng thái bị ẩn (hidden).');
+            }
+
+            if ($job->review_status !== 'approved') {
+                throw new HttpException(409, 'STATE_CONFLICT: Tin tuyển dụng chưa được phê duyệt nội dung nên không thể mở hiển thị công khai.');
+            }
+
+            if (!$job->company || $job->company->verification_status !== 'verified') {
+                throw new HttpException(409, 'STATE_CONFLICT: Không thể mở hiển thị lại tin khi doanh nghiệp sở hữu chưa được xác minh.');
+            }
+
+            if ($job->expires_at !== null && $job->expires_at->isPast()) {
+                throw new HttpException(409, 'STATE_CONFLICT: Tin tuyển dụng đã quá hạn nộp hồ sơ nên không thể mở hiển thị lại.');
+            }
+
+            $job->publication_status = 'active';
+            $job->hidden_reason      = null;
+            $job->reviewed_by        = $admin->id;
+            $job->reviewed_at        = now();
+            $job->save();
+
+            $cleanNote = $note !== null ? trim($note) : '';
+            $content = "Tin tuyển dụng \"{$job->title}\" đã được quản trị viên mở hiển thị công khai trở lại.";
+            if ($cleanNote !== '') {
+                $content .= " Ghi chú: {$cleanNote}";
+            }
+
+            if ($job->company) {
+                Notification::create([
+                    'user_id'      => $job->company->user_id,
+                    'event_type'   => 'job.unhidden',
+                    'content'      => $content,
+                    'related_type' => 'job',
+                    'related_id'   => $job->id,
+                    'created_at'   => now(),
+                ]);
+            }
+
+            return $job->fresh([
+                'company:id,user_id,company_name,verification_status',
+                'jobGroup:id,name',
+                'employmentType:id,name',
+                'workMode:id,name',
+                'seniorityLevel:id,name',
+                'skills:id,name',
+            ]);
         });
     }
 

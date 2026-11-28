@@ -2,12 +2,11 @@
   <div class="jobs-search-page">
     <!-- Hero / Filter Section -->
     <div class="search-hero">
-      <h1 class="hero-title">Tìm kiếm Việc làm AI Thông minh</h1>
+      <h1 class="hero-title">Tìm kiếm Việc làm</h1>
       <p class="hero-subtitle">Khám phá cơ hội nghề nghiệp phù hợp với kỹ năng và định hướng của bạn</p>
 
       <form @submit.prevent="handleSearch" class="search-bar-form">
         <div class="search-input-group">
-          <span class="icon">🔍</span>
           <input
             v-model="filters.keyword"
             type="text"
@@ -55,7 +54,7 @@
           v-if="isCandidate && !loadingMatches && !hasConfirmedCv && !aiUnavailable"
           class="candidate-ai-hint"
         >
-          💡 <router-link to="/candidate/cvs" class="hint-link">Tải lên và xác nhận CV</router-link> để AI tự động đánh giá độ phù hợp cho từng việc làm.
+          <router-link to="/candidate/cvs" class="hint-link">Tải lên và xác nhận CV</router-link> để hệ thống hỗ trợ đánh giá độ phù hợp cho từng việc làm.
         </div>
 
         <div v-for="job in jobs" :key="job.id" class="job-card">
@@ -66,7 +65,7 @@
               </router-link>
             </h3>
 
-            <p class="company-name">🏢 {{ job.company?.company_name || 'Doanh nghiệp ẩn danh' }}</p>
+            <p class="company-name">{{ job.company?.company_name || 'Doanh nghiệp ẩn danh' }}</p>
 
             <div class="tags-row">
               <span v-if="job.job_group?.name" class="tag">{{ job.job_group.name }}</span>
@@ -83,10 +82,10 @@
               <span v-if="job.skills.length > 5" class="more-skills">+{{ job.skills.length - 5 }}</span>
             </div>
 
-            <!-- Khối đánh giá AI cho Candidate -->
+            <!-- Khối đánh giá độ phù hợp cho Candidate -->
             <div v-if="isCandidate" class="ai-match-strip">
               <span v-if="loadingMatches" class="ai-loading-text">
-                ⏳ AI đang đánh giá độ phù hợp...
+                Đang phân tích độ phù hợp...
               </span>
               <template v-else-if="matchMap[String(job.id)]">
                 <span class="match-score-pill">

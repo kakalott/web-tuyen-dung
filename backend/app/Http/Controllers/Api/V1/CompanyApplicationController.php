@@ -36,6 +36,8 @@ class CompanyApplicationController extends Controller
         $items = collect($paginator->items())->map(fn (Application $app) => [
             'id'             => $app->id,
             'candidate_name' => $app->candidateProfile?->user?->name,
+            'cv_id'          => $app->cv_id,
+            'cv_filename'    => $app->cv?->original_filename,
             'status'         => $app->status,
             'applied_at'     => $app->applied_at?->toIso8601String(),
             'match_score'    => $app->latestMatchResult ? (float) $app->latestMatchResult->match_score : null,
@@ -48,6 +50,9 @@ class CompanyApplicationController extends Controller
         return response()->json([
             'data' => [
                 'items' => $items,
+                'meta'  => [
+                    'ai_unavailable' => (bool) ($paginator->ai_unavailable ?? false),
+                ],
                 'pagination' => [
                     'current_page' => $paginator->currentPage(),
                     'page_size'    => $paginator->perPage(),
@@ -86,7 +91,11 @@ class CompanyApplicationController extends Controller
         $application = Application::with('job')->findOrFail($id);
         Gate::authorize('downloadCv', $application);
 
-        return $this->cvService->downloadForApplication($request->user(), $id);
+        $disposition = $request->query('disposition', 'attachment') === 'inline'
+            ? 'inline'
+            : 'attachment';
+
+        return $this->cvService->downloadForApplication($request->user(), $id, $disposition);
     }
 
     /**

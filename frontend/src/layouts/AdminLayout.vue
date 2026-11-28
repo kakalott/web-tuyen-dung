@@ -7,30 +7,30 @@
 
       <nav class="sidebar-nav">
         <router-link to="/admin/dashboard" class="nav-item" active-class="active">
-          <span>📊</span> Dashboard
+          Dashboard
         </router-link>
         <router-link to="/admin/companies" class="nav-item" active-class="active">
-          <span>🏢</span> Các doanh nghiệp
+          Các doanh nghiệp
         </router-link>
         <router-link to="/admin/jobs" class="nav-item" active-class="active">
-          <span>📑</span> Kiểm duyệt Tin tuyển dụng
+          Kiểm duyệt Tin tuyển dụng
         </router-link>
         <router-link to="/admin/skills" class="nav-item" active-class="active">
-          <span>🎯</span> Kỹ năng &amp; Aliases
+          Kỹ năng &amp; Aliases
         </router-link>
 
         <div class="nav-divider">DANH MỤC TUYỂN DỤNG</div>
         <router-link to="/admin/catalog/job-groups" class="nav-item sub" active-class="active">
-          <span>📁</span> Nhóm ngành nghề
+          Nhóm ngành nghề
         </router-link>
         <router-link to="/admin/catalog/employment-types" class="nav-item sub" active-class="active">
-          <span>⏱️</span> Loại hình việc làm
+          Loại hình việc làm
         </router-link>
         <router-link to="/admin/catalog/work-modes" class="nav-item sub" active-class="active">
-          <span>📍</span> Hình thức làm việc
+          Hình thức làm việc
         </router-link>
         <router-link to="/admin/catalog/seniority-levels" class="nav-item sub" active-class="active">
-          <span>🎖️</span> Cấp bậc kinh nghiệm
+          Cấp bậc kinh nghiệm
         </router-link>
       </nav>
 

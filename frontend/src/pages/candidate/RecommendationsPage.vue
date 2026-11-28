@@ -1,11 +1,10 @@
 <template>
   <div class="recommendations-page">
-    <h1 class="page-title">AI gợi ý việc làm</h1>
+    <h1 class="page-title">Gợi ý việc làm</h1>
     <div class="card empty-container">
-      <div class="icon-wrap">🤖</div>
       <h3 class="empty-title">Tính năng đang được cập nhật</h3>
       <p class="empty-desc">
-        Tính năng gợi ý việc làm thông minh bằng AI đang được tối ưu hóa mô hình và sẽ sớm ra mắt trong phiên bản tiếp theo.
+        Tính năng gợi ý việc làm phù hợp đang được tối ưu hóa và sẽ sớm ra mắt trong phiên bản tiếp theo.
       </p>
       <router-link to="/jobs" class="btn-explore">
         Khám phá việc làm hiện có →

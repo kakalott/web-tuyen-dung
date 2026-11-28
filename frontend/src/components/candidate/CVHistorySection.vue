@@ -40,7 +40,7 @@
                   @click="$emit('view-pdf', app.cv_id)"
                   class="cv-link-btn"
                 >
-                  📄 {{ app.cv_filename || `CV #${app.cv_id}` }}
+                  {{ app.cv_filename || `CV #${app.cv_id}` }}
                 </button>
               </span>
               <span>• Nộp lúc: {{ formatDate(app.applied_at) }}</span>

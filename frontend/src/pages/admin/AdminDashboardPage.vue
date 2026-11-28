@@ -15,7 +15,7 @@
     <div v-else class="dashboard-cards-grid">
       <!-- Card 1: Tổng người dùng -->
       <div class="stat-card blue">
-        <div class="card-icon">👥</div>
+        
         <div class="card-info">
           <span class="card-label">Tổng người dùng hệ thống</span>
           <span class="card-value">{{ stats.users_total }}</span>
@@ -29,7 +29,7 @@
         @click="$router.push('/admin/companies')"
         title="Nhấn để xem danh sách chờ xác minh"
       >
-        <div class="card-icon">🏢</div>
+        
         <div class="card-info">
           <span class="card-label">Doanh nghiệp chờ xác minh</span>
           <span class="card-value highlight-yellow">{{ stats.companies_unverified }}</span>
@@ -43,7 +43,7 @@
         @click="$router.push('/admin/jobs')"
         title="Nhấn để xem tin tuyển dụng chờ duyệt"
       >
-        <div class="card-icon">📑</div>
+        
         <div class="card-info">
           <span class="card-label">Tin tuyển dụng chờ duyệt</span>
           <span class="card-value highlight-orange">{{ stats.jobs_pending }}</span>
@@ -53,7 +53,7 @@
 
       <!-- Card 4: Tổng đơn ứng tuyển -->
       <div class="stat-card green">
-        <div class="card-icon">📨</div>
+        
         <div class="card-info">
           <span class="card-label">Tổng hồ sơ ứng tuyển</span>
           <span class="card-value highlight-green">{{ stats.applications_total }}</span>

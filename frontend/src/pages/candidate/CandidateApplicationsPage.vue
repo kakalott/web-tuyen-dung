@@ -25,6 +25,7 @@
                 {{ app.job_title || app.job?.title || 'Vị trí công việc' }}
                 <span v-if="app.job_publication_status === 'hidden'" class="job-pub-tag hidden">Tin đã tạm ẩn</span>
                 <span v-else-if="app.job_publication_status === 'closed'" class="job-pub-tag closed">Tin đã đóng</span>
+                <span v-else-if="app.job_publication_status === 'expired'" class="job-pub-tag closed">Tin đã hết hạn</span>
               </span>
             </h3>
             <span class="badge" :class="statusBadge(app.status)">
@@ -39,7 +40,7 @@
             v-if="isCompanyRevoked(app)"
             class="company-revoked-alert"
           >
-            ⚠️ Doanh nghiệp hiện đang tạm ngừng xác minh. Tiến trình xử lý hồ sơ có thể bị tạm hoãn — bạn vẫn có thể giữ hồ sơ hoặc chủ động rút đơn.
+            Doanh nghiệp hiện đang tạm ngừng xác minh. Tiến trình xử lý hồ sơ có thể bị tạm hoãn — bạn vẫn có thể giữ hồ sơ hoặc chủ động rút đơn.
           </div>
 
           <!-- Hiển thị thông tin CV đã nộp -->
@@ -51,7 +52,7 @@
               class="btn-view-cv"
               title="Bấm để xem file CV bạn đã dùng lúc nộp đơn"
             >
-              📄 {{ app.cv_filename || `CV #${app.cv_id}` }}
+              {{ app.cv_filename || `CV #${app.cv_id}` }}
             </button>
             <span v-else class="text-muted text-sm">Chưa có thông tin file CV</span>
           </div>
@@ -62,7 +63,7 @@
 
           <!-- Thông tin các buổi phỏng vấn (BR-INT-01..05) -->
           <div v-if="app.interviews && app.interviews.length" class="interviews-panel">
-            <div class="interviews-title">📅 Thông tin buổi phỏng vấn</div>
+            <div class="interviews-title">Thông tin buổi phỏng vấn</div>
             <div
               v-for="iv in app.interviews"
               :key="iv.id"

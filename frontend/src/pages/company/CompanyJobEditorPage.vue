@@ -9,6 +9,12 @@
     <div v-else-if="pageError" class="state-panel error">{{ pageError }}</div>
 
     <form v-else @submit.prevent="promptWarningBeforeSubmit" class="editor-form">
+      <div v-if="isEditMode && originalStatus === 'rejected'" class="rejection-banner">
+        <strong>Tin tuyển dụng đang bị từ chối:</strong>
+        <span>{{ rejectionReason || 'Chưa đạt yêu cầu kiểm duyệt.' }}</span>
+        <div class="rejection-hint">Vui lòng chỉnh sửa nội dung và bấm "Lưu &amp; Gửi duyệt lại" để Admin xét duyệt lại.</div>
+      </div>
+
       <div v-if="isEditMode && isApprovedActive" class="revision-info-banner">
         ℹ️ Tin tuyển dụng hiện vẫn đang hiển thị công khai bản cũ. Mọi thay đổi bạn lưu sẽ được gửi Admin kiểm duyệt trước khi áp dụng.
       </div>
@@ -101,7 +107,7 @@
           ></textarea>
           <span v-if="formErrors.requirements_text" class="field-error">{{ formErrors.requirements_text }}</span>
           <p class="ai-skill-note">
-            AI sẽ tự động phân tích và trích xuất các từ khóa kỹ năng từ Tiêu đề, Mô tả và Yêu cầu ứng viên để tính điểm phù hợp.
+            Hệ thống sẽ tự động tổng hợp các kỹ năng từ Tiêu đề, Mô tả và Yêu cầu ứng viên để hỗ trợ đánh giá độ phù hợp.
           </p>
         </div>
       </div>
@@ -114,7 +120,13 @@
           class="btn-primary"
           :disabled="submitting"
         >
-          {{ submitting ? 'Đang lưu tin...' : isEditMode ? 'Lưu thay đổi' : 'Đăng tin tuyển dụng' }}
+          {{
+            submitting
+              ? 'Đang lưu tin...'
+              : isEditMode
+                ? (isResubmitMode ? 'Lưu & Gửi duyệt lại' : 'Lưu thay đổi')
+                : 'Đăng tin tuyển dụng'
+          }}
         </button>
       </div>
     </form>
@@ -124,7 +136,7 @@
       <div class="modal-card">
         <h3 class="modal-title">Xác nhận gửi bản chỉnh sửa</h3>
         <p class="modal-body">
-          Tin này hiện đang ở trạng thái <strong>Đã duyệt (approved)</strong>. Bản tin cũ sẽ <strong>vẫn tiếp tục hiển thị công khai</strong> và nhận hồ sơ bình thường trong lúc Admin kiểm duyệt bản chỉnh sửa mới của bạn.
+          Tin này hiện đang ở trạng thái <strong>Đã duyệt</strong>. Bản tin cũ sẽ <strong>vẫn tiếp tục hiển thị công khai</strong> và nhận hồ sơ bình thường trong lúc Admin kiểm duyệt bản chỉnh sửa mới của bạn.
         </p>
         <div class="modal-actions">
           <button @click="showWarningModal = false" class="btn-cancel">Hủy</button>
@@ -149,8 +161,15 @@ const { errors: formErrors, fromApi422, clearErrors } = useFormErrors();
 const isEditMode = computed(() => !!route.params.jobId);
 const originalStatus = ref('');
 const originalPubStatus = ref('');
+const rejectionReason = ref('');
 const isApprovedActive = computed(
   () => originalStatus.value === 'approved' && originalPubStatus.value === 'active'
+);
+const isResubmitMode = computed(
+  () =>
+    originalStatus.value === 'rejected'
+    || originalPubStatus.value === 'hidden'
+    || originalPubStatus.value === 'expired'
 );
 const loadingJob = ref(false);
 const submitting = ref(false);
@@ -192,6 +211,7 @@ onMounted(async () => {
       const j = res.data?.job || res.data;
       originalStatus.value = j.review_status;
       originalPubStatus.value = j.publication_status;
+      rejectionReason.value = j.rejection_reason || '';
 
       const source = j.has_pending_revision && j.pending_revision ? j.pending_revision : j;
 
@@ -231,7 +251,11 @@ const submitJobForm = async () => {
     if (!payload.expires_at) delete payload.expires_at;
 
     if (isEditMode.value) {
-      await jobApi.update(route.params.jobId, payload);
+      const updateRes = await jobApi.update(route.params.jobId, payload);
+      const updatedJob = updateRes?.data?.job ?? updateRes?.data;
+      if (isResubmitMode.value || updatedJob?.review_status === 'pending') {
+        alert('Đã cập nhật và gửi lại tin chờ Admin phê duyệt.');
+      }
     } else {
       await jobApi.store(payload);
     }
@@ -504,5 +528,25 @@ const submitJobForm = async () => {
 .state-panel.error {
   color: #b91c1c;
   background: #fef2f2;
+}
+
+.rejection-banner {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  padding: 0.875rem 1rem;
+  border-radius: 0.5rem;
+  margin-bottom: 1.25rem;
+  font-size: 0.875rem;
+}
+
+.rejection-banner strong {
+  margin-right: 0.35rem;
+}
+
+.rejection-hint {
+  margin-top: 0.35rem;
+  font-size: 0.8125rem;
+  color: #7f1d1d;
 }
 </style>

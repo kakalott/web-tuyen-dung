@@ -10,7 +10,7 @@
           <router-link to="/jobs" class="back-link">← Quay lại danh sách việc làm</router-link>
           <h1 class="job-title">{{ job.title }}</h1>
           <p class="company-sub">
-            🏢 <strong class="company-name">{{ job.company?.company_name || 'Doanh nghiệp' }}</strong>
+            <strong class="company-name">{{ job.company?.company_name || 'Doanh nghiệp' }}</strong>
             <span v-if="job.company?.website_url" class="website-link">
               (<a :href="job.company.website_url" target="_blank">{{ job.company.website_url }} ↗</a>)
             </span>
@@ -30,7 +30,7 @@
             @click="openApplyModal"
             class="btn-apply-now"
           >
-            🚀 Nộp hồ sơ ứng tuyển
+            Nộp hồ sơ ứng tuyển
           </button>
         </div>
       </div>
@@ -102,7 +102,7 @@
 
         <!-- Nếu chưa login hoặc không phải candidate -->
         <div v-if="!authStore.isAuthenticated" class="auth-notice">
-          <p>Bạn cần đăng nhập bằng tài khoản <strong>Ứng viên (Candidate)</strong> để nộp hồ sơ.</p>
+          <p>Bạn cần đăng nhập bằng tài khoản <strong>Ứng viên</strong> để nộp hồ sơ.</p>
           <div class="modal-actions">
             <router-link :to="`/login?redirect=/jobs/${jobId}`" class="btn-primary">Đăng nhập ngay</router-link>
             <button @click="isApplyModalOpen = false" class="btn-cancel">Đóng</button>
@@ -132,7 +132,7 @@
           <div v-if="!confirmedCvs.length" class="no-cv-alert">
             <p class="no-cv-msg">Bạn chưa có CV nào ở trạng thái đã xác nhận.</p>
             <router-link to="/candidate/cvs" class="btn-cta-cv">
-              📄 Tải lên hoặc xác nhận CV ngay →
+              Tải lên hoặc xác nhận CV ngay →
             </router-link>
           </div>
 

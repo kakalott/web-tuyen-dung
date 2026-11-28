@@ -633,4 +633,330 @@ class JobTest extends TestCase
             ->assertStatus(200)
             ->assertJsonCount(0, 'data.items');
     }
+
+    public function test_admin_can_unhide_approved_hidden_job_of_verified_company(): void
+    {
+        $cat = $this->seedCatalogFixtures();
+        [$companyUser] = $this->createCompanyActor('unhide_ok@company.com', 'verified');
+        $admin = $this->createAdmin();
+
+        Sanctum::actingAs($companyUser);
+        $jobId = $this->postJson('/api/v1/company/jobs', $this->validJobPayload($cat))->json('data.id');
+
+        Sanctum::actingAs($admin);
+        $this->patchJson("/api/v1/admin/jobs/{$jobId}/review", ['decision' => 'approve'])->assertStatus(200);
+        $this->patchJson("/api/v1/admin/jobs/{$jobId}/hide", ['reason' => 'Tạm ẩn kiểm tra'])->assertStatus(200);
+
+        $this->getJson('/api/v1/jobs')->assertJsonCount(0, 'data.items');
+
+        $res = $this->patchJson("/api/v1/admin/jobs/{$jobId}/unhide", ['note' => 'Đã khắc phục xong']);
+        $res->assertStatus(200)
+            ->assertJsonPath('data.publication_status', 'active')
+            ->assertJsonPath('data.hidden_reason', null);
+
+        $this->getJson('/api/v1/jobs')->assertJsonCount(1, 'data.items');
+        $this->assertDatabaseHas('notifications', [
+            'user_id'    => $companyUser->id,
+            'event_type' => 'job.unhidden',
+            'related_id' => $jobId,
+        ]);
+    }
+
+    public function test_admin_cannot_unhide_job_when_company_is_unverified(): void
+    {
+        $cat = $this->seedCatalogFixtures();
+        [$companyUser, $company] = $this->createCompanyActor('unhide_unver@company.com', 'verified');
+        $admin = $this->createAdmin();
+
+        Sanctum::actingAs($companyUser);
+        $jobId = $this->postJson('/api/v1/company/jobs', $this->validJobPayload($cat))->json('data.id');
+
+        Sanctum::actingAs($admin);
+        $this->patchJson("/api/v1/admin/jobs/{$jobId}/review", ['decision' => 'approve'])->assertStatus(200);
+        $this->patchJson("/api/v1/admin/jobs/{$jobId}/hide", ['reason' => 'Ẩn tạm'])->assertStatus(200);
+
+        $company->verification_status = 'unverified';
+        $company->save();
+
+        $this->patchJson("/api/v1/admin/jobs/{$jobId}/unhide")
+            ->assertStatus(409);
+    }
+
+    public function test_admin_cannot_unhide_expired_job(): void
+    {
+        $cat = $this->seedCatalogFixtures();
+        [$companyUser] = $this->createCompanyActor('unhide_exp@company.com', 'verified');
+        $admin = $this->createAdmin();
+
+        Sanctum::actingAs($companyUser);
+        $jobId = $this->postJson('/api/v1/company/jobs', $this->validJobPayload($cat))->json('data.id');
+
+        Sanctum::actingAs($admin);
+        $this->patchJson("/api/v1/admin/jobs/{$jobId}/review", ['decision' => 'approve'])->assertStatus(200);
+        $this->patchJson("/api/v1/admin/jobs/{$jobId}/hide", ['reason' => 'Ẩn tạm'])->assertStatus(200);
+
+        $job = Job::findOrFail($jobId);
+        $job->expires_at = now()->subDay();
+        $job->save();
+
+        $this->patchJson("/api/v1/admin/jobs/{$jobId}/unhide")
+            ->assertStatus(409);
+    }
+
+    public function test_admin_cannot_unhide_non_hidden_or_pending_job(): void
+    {
+        $cat = $this->seedCatalogFixtures();
+        [$companyUser] = $this->createCompanyActor('unhide_invalid@company.com', 'verified');
+        $admin = $this->createAdmin();
+
+        Sanctum::actingAs($companyUser);
+        $pendingJobId = $this->postJson('/api/v1/company/jobs', $this->validJobPayload($cat))->json('data.id');
+        $activeJobId  = $this->postJson('/api/v1/company/jobs', $this->validJobPayload($cat))->json('data.id');
+
+        Sanctum::actingAs($admin);
+        $this->patchJson("/api/v1/admin/jobs/{$activeJobId}/review", ['decision' => 'approve'])->assertStatus(200);
+
+        // Pending job -> 409
+        $this->patchJson("/api/v1/admin/jobs/{$pendingJobId}/unhide")->assertStatus(409);
+        // Active job -> 409
+        $this->patchJson("/api/v1/admin/jobs/{$activeJobId}/unhide")->assertStatus(409);
+
+        // Closed job -> 409
+        Sanctum::actingAs($companyUser);
+        $this->postJson("/api/v1/company/jobs/{$activeJobId}/close")->assertStatus(200);
+
+        Sanctum::actingAs($admin);
+        $this->patchJson("/api/v1/admin/jobs/{$activeJobId}/unhide")->assertStatus(409);
+    }
+
+    public function test_admin_jobs_list_can_filter_hidden_jobs(): void
+    {
+        $cat = $this->seedCatalogFixtures();
+        [$companyUser] = $this->createCompanyActor('list_hidden@company.com', 'verified');
+        $admin = $this->createAdmin();
+
+        Sanctum::actingAs($companyUser);
+        $pendingId = $this->postJson('/api/v1/company/jobs', $this->validJobPayload($cat, ['title' => 'Pending Job']))->json('data.id');
+        $hiddenId  = $this->postJson('/api/v1/company/jobs', $this->validJobPayload($cat, ['title' => 'Hidden Job']))->json('data.id');
+
+        Sanctum::actingAs($admin);
+        $this->patchJson("/api/v1/admin/jobs/{$hiddenId}/review", ['decision' => 'approve'])->assertStatus(200);
+        $this->patchJson("/api/v1/admin/jobs/{$hiddenId}/hide", ['reason' => 'Vi phạm test'])->assertStatus(200);
+
+        $res = $this->getJson('/api/v1/admin/jobs?status=hidden');
+        $res->assertStatus(200)
+            ->assertJsonCount(1, 'data.items')
+            ->assertJsonPath('data.items.0.id', $hiddenId)
+            ->assertJsonPath('data.summary.pending_total', 1)
+            ->assertJsonPath('data.summary.hidden_total', 1);
+    }
+
+    public function test_admin_can_request_changes_on_pending_and_hidden_job(): void
+    {
+        $cat = $this->seedCatalogFixtures();
+        [$companyUser] = $this->createCompanyActor('req_changes@company.com', 'verified');
+        $admin = $this->createAdmin();
+
+        Sanctum::actingAs($companyUser);
+        $pendingId = $this->postJson('/api/v1/company/jobs', $this->validJobPayload($cat, ['title' => 'Pending Req']))->json('data.id');
+        $hiddenId  = $this->postJson('/api/v1/company/jobs', $this->validJobPayload($cat, ['title' => 'Hidden Req']))->json('data.id');
+
+        Sanctum::actingAs($admin);
+        // 1. Yêu cầu cải thiện tin pending -> thiếu reason bị 422
+        $this->patchJson("/api/v1/admin/jobs/{$pendingId}/review", [
+            'decision' => 'request_changes',
+            'reason'   => '',
+        ])->assertStatus(422);
+
+        $this->patchJson("/api/v1/admin/jobs/{$pendingId}/review", [
+            'decision' => 'request_changes',
+            'reason'   => 'Cần ghi rõ mức lương và quyền lợi.',
+        ])->assertStatus(200)
+          ->assertJsonPath('data.review_status', 'rejected')
+          ->assertJsonPath('data.publication_status', 'not_public')
+          ->assertJsonPath('data.rejection_reason', 'Cần ghi rõ mức lương và quyền lợi.');
+
+        $this->assertDatabaseHas('notifications', [
+            'user_id'    => $companyUser->id,
+            'event_type' => 'job.changes_requested',
+            'related_id' => $pendingId,
+        ]);
+
+        // 2. Tin approved + hidden cũng gọi được request_changes (hoặc reject)
+        $this->patchJson("/api/v1/admin/jobs/{$hiddenId}/review", ['decision' => 'approve'])->assertStatus(200);
+        $this->patchJson("/api/v1/admin/jobs/{$hiddenId}/hide", ['reason' => 'Vi phạm từ khóa'])->assertStatus(200);
+
+        $this->patchJson("/api/v1/admin/jobs/{$hiddenId}/review", [
+            'decision' => 'request_changes',
+            'reason'   => 'Vui lòng viết lại mô tả không chứa từ khóa cấm.',
+        ])->assertStatus(200)
+          ->assertJsonPath('data.review_status', 'rejected')
+          ->assertJsonPath('data.publication_status', 'not_public')
+          ->assertJsonPath('data.hidden_reason', null)
+          ->assertJsonPath('data.rejection_reason', 'Vui lòng viết lại mô tả không chứa từ khóa cấm.');
+    }
+
+    public function test_company_can_edit_hidden_or_rejected_job_to_resubmit_for_review(): void
+    {
+        $cat = $this->seedCatalogFixtures();
+        [$companyUser] = $this->createCompanyActor('resubmit_hidden@company.com', 'verified');
+        $admin = $this->createAdmin();
+
+        Sanctum::actingAs($companyUser);
+        $hiddenId   = $this->postJson('/api/v1/company/jobs', $this->validJobPayload($cat, ['title' => 'Will Hide']))->json('data.id');
+        $rejectedId = $this->postJson('/api/v1/company/jobs', $this->validJobPayload($cat, ['title' => 'Will Reject']))->json('data.id');
+
+        Sanctum::actingAs($admin);
+        $this->patchJson("/api/v1/admin/jobs/{$hiddenId}/review", ['decision' => 'approve'])->assertStatus(200);
+        $this->patchJson("/api/v1/admin/jobs/{$hiddenId}/hide", ['reason' => 'Tạm ẩn vi phạm'])->assertStatus(200);
+
+        $this->patchJson("/api/v1/admin/jobs/{$rejectedId}/review", [
+            'decision' => 'reject',
+            'reason'   => 'Thiếu yêu cầu kỹ thuật',
+        ])->assertStatus(200);
+
+        // Doanh nghiệp sửa tin hidden -> tự động quay về pending / not_public, xóa hidden_reason
+        Sanctum::actingAs($companyUser);
+        $this->patchJson("/api/v1/company/jobs/{$hiddenId}", $this->validJobPayload($cat, [
+            'title' => 'Fixed Hidden Job',
+        ]))->assertStatus(200)
+           ->assertJsonPath('data.review_status', 'pending')
+           ->assertJsonPath('data.publication_status', 'not_public')
+           ->assertJsonPath('data.hidden_reason', null);
+
+        // Doanh nghiệp sửa tin rejected -> tự động quay về pending / not_public, xóa rejection_reason
+        $this->patchJson("/api/v1/company/jobs/{$rejectedId}", $this->validJobPayload($cat, [
+            'title' => 'Fixed Rejected Job',
+        ]))->assertStatus(200)
+           ->assertJsonPath('data.review_status', 'pending')
+           ->assertJsonPath('data.publication_status', 'not_public')
+           ->assertJsonPath('data.rejection_reason', null);
+    }
+
+    public function test_expired_job_lazy_sync_and_company_resubmit(): void
+    {
+        $cat = $this->seedCatalogFixtures();
+        [$companyUser] = $this->createCompanyActor('expire_job@company.com', 'verified');
+        $admin = $this->createAdmin();
+
+        Sanctum::actingAs($companyUser);
+        $jobId = $this->postJson('/api/v1/company/jobs', $this->validJobPayload($cat, [
+            'title'      => 'Expiring Job',
+            'expires_at' => now()->addDays(3)->toIso8601String(),
+        ]))->assertStatus(201)->json('data.id');
+
+        Sanctum::actingAs($admin);
+        $this->patchJson("/api/v1/admin/jobs/{$jobId}/review", ['decision' => 'approve'])->assertStatus(200);
+
+        // Simulate expires_at passing
+        \App\Models\Job::where('id', $jobId)->update(['expires_at' => now()->subHour()]);
+
+        // Lazy sync when company lists jobs
+        Sanctum::actingAs($companyUser);
+        $this->getJson('/api/v1/company/jobs')
+            ->assertStatus(200);
+
+        $this->assertDatabaseHas('jobs', [
+            'id'                 => $jobId,
+            'publication_status' => 'expired',
+            'review_status'      => 'approved',
+        ]);
+
+        $this->assertSame(
+            1,
+            \App\Models\Notification::where('user_id', $companyUser->id)
+                ->where('event_type', 'job.expired')
+                ->where('related_id', $jobId)
+                ->count()
+        );
+
+        // Idempotent: Artisan sync does not duplicate notification
+        $this->artisan('app:sync-expirations')->assertExitCode(0);
+        $this->assertSame(
+            1,
+            \App\Models\Notification::where('user_id', $companyUser->id)
+                ->where('event_type', 'job.expired')
+                ->where('related_id', $jobId)
+                ->count()
+        );
+
+        // Company renews expires_at -> resets to pending/not_public for admin re-approval
+        $this->patchJson("/api/v1/company/jobs/{$jobId}", $this->validJobPayload($cat, [
+            'title'      => 'Expiring Job Renewed',
+            'expires_at' => now()->addDays(14)->toIso8601String(),
+        ]))->assertStatus(200)
+           ->assertJsonPath('data.review_status', 'pending')
+           ->assertJsonPath('data.publication_status', 'not_public');
+    }
+
+    public function test_rejected_job_can_be_resubmitted_by_company_and_approved_by_admin(): void
+    {
+        $cat = $this->seedCatalogFixtures();
+        [$companyUser] = $this->createCompanyActor('resubmit_e2e@company.com', 'verified');
+        $admin = $this->createAdmin();
+
+        $payload = $this->validJobPayload($cat, [
+            'title'      => 'Backend Laravel Developer',
+            'expires_at' => now()->addDays(14)->toIso8601String(),
+        ]);
+
+        // Step 1: Company creates job
+        Sanctum::actingAs($companyUser);
+        $jobId = $this->postJson('/api/v1/company/jobs', $payload)
+            ->assertStatus(201)
+            ->assertJsonPath('data.review_status', 'pending')
+            ->assertJsonPath('data.publication_status', 'not_public')
+            ->json('data.id');
+
+        // Step 2: Admin rejects job
+        Sanctum::actingAs($admin);
+        $this->patchJson("/api/v1/admin/jobs/{$jobId}/review", [
+            'decision' => 'reject',
+            'reason'   => 'Thiếu mô tả quyền lợi',
+        ])->assertStatus(200)
+          ->assertJsonPath('data.review_status', 'rejected')
+          ->assertJsonPath('data.publication_status', 'not_public');
+
+        // Step 3: Company resubmits (even without changing fields)
+        Sanctum::actingAs($companyUser);
+        $this->patchJson("/api/v1/company/jobs/{$jobId}", $payload)
+            ->assertStatus(200)
+            ->assertJsonPath('data.review_status', 'pending')
+            ->assertJsonPath('data.publication_status', 'not_public')
+            ->assertJsonPath('data.rejection_reason', null);
+
+        $this->assertDatabaseHas('jobs', [
+            'id'                       => $jobId,
+            'review_status'            => 'pending',
+            'publication_status'       => 'not_public',
+            'rejection_reason'         => null,
+            'pending_revision_payload' => null,
+        ]);
+
+        // Step 4: Admin sees job in pending list and detail with company.verification_status = verified
+        Sanctum::actingAs($admin);
+        $pendingItems = $this->getJson('/api/v1/admin/jobs/pending')
+            ->assertStatus(200)
+            ->json('data.items');
+
+        $this->assertTrue(collect($pendingItems)->contains(fn ($item) => (int) $item['id'] === (int) $jobId));
+
+        $this->getJson("/api/v1/admin/jobs/{$jobId}")
+            ->assertStatus(200)
+            ->assertJsonPath('data.review_status', 'pending')
+            ->assertJsonPath('data.company.verification_status', 'verified');
+
+        // Step 5: Admin approves and job appears on public /api/v1/jobs
+        $this->patchJson("/api/v1/admin/jobs/{$jobId}/review", [
+            'decision' => 'approve',
+        ])->assertStatus(200)
+          ->assertJsonPath('data.review_status', 'approved')
+          ->assertJsonPath('data.publication_status', 'active');
+
+        $publicItems = $this->getJson('/api/v1/jobs')
+            ->assertStatus(200)
+            ->json('data.items');
+
+        $this->assertTrue(collect($publicItems)->contains(fn ($item) => (int) $item['id'] === (int) $jobId));
+    }
 }

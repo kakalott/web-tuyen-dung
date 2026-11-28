@@ -3,8 +3,8 @@
     <!-- Khách chưa đăng nhập -->
     <div v-if="!isAuthenticated" class="notice-box guest-box">
       <div class="notice-text">
-        <strong>🤖 Đánh giá độ phù hợp AI</strong>
-        <p>Đăng nhập tài khoản Ứng viên để AI đánh giá độ phù hợp CV của bạn với công việc này.</p>
+        <strong>Đánh giá độ phù hợp</strong>
+        <p>Đăng nhập tài khoản Ứng viên để xem mức độ phù hợp giữa CV của bạn và vị trí này.</p>
       </div>
       <router-link :to="`/login?redirect=/jobs/${jobId}`" class="btn-login-cta">
         Đăng nhập ngay →
@@ -14,13 +14,13 @@
     <!-- Không phải ứng viên (vd company/admin) -> ẩn gọn -->
     <template v-else-if="role === 'candidate'">
       <div v-if="loading" class="notice-box loading-box">
-        ⏳ AI đang đánh giá độ phù hợp các CV đã xác nhận của bạn...
+        Đang phân tích độ phù hợp cho các CV đã xác nhận của bạn...
       </div>
 
       <div v-else-if="!hasConfirmedCv" class="notice-box empty-cv-box">
         <div class="notice-text">
-          <strong>📄 Chưa có CV đã xác nhận</strong>
-          <p>Hãy tải lên và xác nhận kỹ năng CV để AI đánh giá độ phù hợp và chọn sẵn CV tốt nhất khi ứng tuyển.</p>
+          <strong>Chưa có CV đã xác nhận</strong>
+          <p>Hãy tải lên và xác nhận kỹ năng CV để đánh giá độ phù hợp và chọn sẵn CV tốt nhất khi ứng tuyển.</p>
         </div>
         <router-link to="/candidate/cvs" class="btn-cv-cta">
           Quản lý CV →
@@ -28,8 +28,8 @@
       </div>
 
       <div v-else-if="aiUnavailable && !bestMatch" class="notice-box unavailable-box">
-        <strong>🤖 Dịch vụ AI tạm thời gián đoạn</strong>
-        <p>Hệ thống chấm điểm AI đang tạm bận. Bạn vẫn có thể xem chi tiết tin và nộp hồ sơ ứng tuyển bình thường.</p>
+        <strong>Tạm thời chưa thể đánh giá độ phù hợp</strong>
+        <p>Bạn vẫn có thể xem chi tiết tin và nộp hồ sơ ứng tuyển bình thường.</p>
       </div>
 
       <div v-else-if="bestMatch" class="match-result-wrapper">
@@ -38,7 +38,7 @@
             <div class="score-pill-row">
               <span class="big-score">{{ formatScore(bestMatch.match_score) }}%</span>
               <span :class="['suitability-badge', `level-${bestMatch.suitability?.level || 'not_suitable'}`]">
-                {{ bestMatch.suitability?.label || 'Đánh giá AI' }}
+                {{ bestMatch.suitability?.label || 'Độ phù hợp' }}
               </span>
             </div>
             <p class="suitability-msg">{{ bestMatch.suitability?.message }}</p>
@@ -46,7 +46,7 @@
               CV phù hợp nhất: <strong>{{ bestMatch.best_cv?.original_filename }}</strong>
             </p>
             <p class="ai-disclaimer">
-              * Kết quả đánh giá từ AI chỉ mang tính tham khảo hỗ trợ quyết định.
+              * Mức độ phù hợp chỉ mang tính tham khảo hỗ trợ sàng lọc, không thay thế quyết định tuyển dụng.
             </p>
           </div>
         </div>
@@ -63,7 +63,7 @@
               :class="['compare-item', { top: idx === 0 }]"
             >
               <span class="compare-name">
-                {{ idx === 0 ? '★ ' : '' }}{{ item.original_filename }}
+                {{ item.original_filename }}
               </span>
               <span class="compare-right">
                 <strong>{{ formatScore(item.match_score) }}%</strong>

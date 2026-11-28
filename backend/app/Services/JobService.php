@@ -6,6 +6,7 @@ use App\Models\Company;
 use App\Models\Job;
 use App\Models\JobSkill;
 use App\Models\User;
+use App\Support\DomainStates;
 use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
@@ -16,8 +17,20 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 class JobService
 {
     public function __construct(
-        private JobSkillExtractorService $jobSkillExtractor
+        private JobSkillExtractorService $jobSkillExtractor,
+        private ?ExpirationSyncService $expirationSync = null,
+        private ?NotificationService $notificationService = null
     ) {}
+
+    private function syncExpirations(): ExpirationSyncService
+    {
+        return $this->expirationSync ??= app(ExpirationSyncService::class);
+    }
+
+    private function notifications(): NotificationService
+    {
+        return $this->notificationService ??= app(NotificationService::class);
+    }
     /**
      * Scope cứng cho mọi truy vấn tin tuyển dụng công khai (BR-JOB-02, BR-JOB-06).
      */
@@ -37,6 +50,8 @@ class JobService
      */
     public function publicList(array $filters): LengthAwarePaginator
     {
+        $this->syncExpirations()->syncExpiredJobs();
+
         $query = Job::query()
             ->with([
                 'company:id,company_name,website_url',
@@ -74,6 +89,8 @@ class JobService
      */
     public function publicShow(int $jobId): Job
     {
+        $this->syncExpirations()->syncExpiredJobs(null, $jobId);
+
         $query = Job::query()
             ->with([
                 'company:id,company_name,description,website_url',
@@ -100,6 +117,7 @@ class JobService
     public function companyList(User $actor, array $filters): LengthAwarePaginator
     {
         $company = Company::where('user_id', $actor->id)->firstOrFail();
+        $this->syncExpirations()->syncExpiredJobs($company->id);
 
         $query = Job::query()
             ->with([
@@ -129,6 +147,9 @@ class JobService
      */
     public function companyShow(User $actor, Job $job): Job
     {
+        $this->syncExpirations()->syncExpiredJobs($job->company_id, $job->id);
+        $job->refresh();
+
         return $job->load([
             'company:id,company_name,verification_status',
             'jobGroup:id,name',
@@ -200,6 +221,8 @@ class JobService
      */
     public function update(User $actor, Job $job, array $dto): Job
     {
+        $this->syncExpirations()->syncExpiredJobs($job->company_id, $job->id);
+
         return DB::transaction(function () use ($actor, $job, $dto) {
             $company = Company::where('user_id', $actor->id)->firstOrFail();
             if ($company->verification_status !== 'verified') {
@@ -210,6 +233,10 @@ class JobService
             $lockedJob = Job::where('id', $job->id)
                 ->lockForUpdate()
                 ->firstOrFail();
+
+            if ($lockedJob->publication_status === 'closed') {
+                throw new HttpException(409, 'STATE_CONFLICT: Không thể chỉnh sửa tin tuyển dụng đã đóng.');
+            }
 
             // Lấy danh sách kỹ năng hiện tại trước khi cập nhật để so sánh
             $oldRequiredIds = JobSkill::where('job_id', $lockedJob->id)
@@ -304,7 +331,7 @@ class JobService
 
                 $lockedJob->save();
             } else {
-                // Nhánh B: Tin chưa công khai (pending, rejected, ...) -> cập nhật trực tiếp vào cột live
+                // Nhánh B: Tin chưa công khai (pending, rejected, hoặc hidden) -> cập nhật trực tiếp vào cột live
                 $lockedJob->title              = $newTitle;
                 $lockedJob->description        = $newDescription;
                 $lockedJob->requirements_text  = $newRequirements;
@@ -315,11 +342,17 @@ class JobService
                 $lockedJob->expires_at         = $newExpiresAt;
                 $lockedJob->pending_revision_payload      = null;
                 $lockedJob->pending_revision_submitted_at = null;
+                $lockedJob->revision_rejection_reason     = null;
 
-                if ($mainFieldsChanged && in_array($lockedJob->review_status, ['approved', 'rejected'], true)) {
+                $wasResubmitted = $lockedJob->review_status === 'rejected'
+                    || $lockedJob->publication_status === 'hidden'
+                    || $lockedJob->publication_status === DomainStates::JOB_PUB_EXPIRED;
+
+                if ($wasResubmitted) {
                     $lockedJob->review_status      = 'pending';
                     $lockedJob->publication_status = 'not_public';
                     $lockedJob->rejection_reason   = null;
+                    $lockedJob->hidden_reason      = null;
                     $lockedJob->reviewed_by        = null;
                     $lockedJob->reviewed_at        = null;
                 }
@@ -327,6 +360,14 @@ class JobService
                 $lockedJob->save();
 
                 $this->syncJobSkills($lockedJob->id, $newRequiredIds, $newPreferredIds);
+
+                if ($wasResubmitted) {
+                    $this->notifications()->notifyAdmins('job.resubmitted', [
+                        'content'      => "Doanh nghiệp {$company->company_name} đã chỉnh sửa và gửi duyệt lại tin \"{$lockedJob->title}\".",
+                        'related_type' => 'job',
+                        'related_id'   => $lockedJob->id,
+                    ]);
+                }
             }
 
             return $lockedJob->fresh()->load([
@@ -350,6 +391,10 @@ class JobService
             $lockedJob = Job::where('id', $job->id)
                 ->lockForUpdate()
                 ->firstOrFail();
+
+            if ($lockedJob->publication_status === 'closed') {
+                throw new HttpException(409, 'STATE_CONFLICT: Không thể chỉnh sửa tin tuyển dụng đã đóng.');
+            }
 
             if ($lockedJob->publication_status !== 'active') {
                 throw new HttpException(409, 'STATE_CONFLICT: Chỉ có thể đóng tin đang ở trạng thái hoạt động (active).');

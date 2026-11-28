@@ -4,7 +4,7 @@
 
     <!-- Trạng thái ĐÃ XÁC MINH -->
     <div v-if="company.verification_status === 'verified'" class="state-box verified-box">
-      <div class="state-badge verified">✅ Đã xác minh (Hợp lệ)</div>
+      <div class="state-badge verified">Đã xác minh</div>
       <div class="state-meta">
         <p v-if="company.verifier?.name">
           <strong>Người duyệt:</strong> {{ company.verifier.name }}
@@ -23,17 +23,17 @@
         :disabled="submitting"
         class="btn-action revoke-btn"
       >
-        🚫 Thu hồi xác minh
+        Thu hồi xác minh
       </button>
     </div>
 
     <!-- Trạng thái CHƯA XÁC MINH -->
     <div v-else class="state-box unverified-box">
       <div v-if="company.verified_by !== null && company.verified_by !== undefined" class="state-badge revoked">
-        ⚠️ Đã thu hồi / Cần bổ sung
+        Đã thu hồi / Cần bổ sung
       </div>
       <div v-else class="state-badge pending">
-        ⏳ Chờ duyệt mới
+        Chờ duyệt mới
       </div>
 
       <p v-if="company.verification_note" class="last-note">
@@ -47,7 +47,7 @@
           :disabled="submitting"
           class="btn-action approve-btn"
         >
-          ✓ Phê duyệt xác minh
+          Phê duyệt xác minh
         </button>
 
         <button
@@ -56,7 +56,7 @@
           :disabled="submitting"
           class="btn-action warn-btn"
         >
-          ✏️ Yêu cầu bổ sung
+          Yêu cầu bổ sung
         </button>
 
         <button
@@ -65,7 +65,7 @@
           :disabled="submitting"
           class="btn-action revoke-btn"
         >
-          ✕ Từ chối hồ sơ
+          Từ chối hồ sơ
         </button>
       </div>
     </div>
@@ -79,7 +79,7 @@
         </p>
 
         <div v-if="modalMode === 'revoke'" class="revoke-warning">
-          ⚠️ Khi thu hồi xác minh, doanh nghiệp sẽ bị khóa quyền đăng tin mới và xem CV mới; các ứng viên có đơn đang chờ sẽ nhận được thông báo tạm hoãn xử lý.
+          Khi thu hồi xác minh, doanh nghiệp sẽ bị khóa quyền đăng tin mới và xem CV mới; các ứng viên có đơn đang chờ sẽ nhận được thông báo tạm hoãn xử lý.
         </div>
 
         <div class="modal-field">

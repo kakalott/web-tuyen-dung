@@ -336,7 +336,7 @@ class CVService
      * CV-004 (API-APP-07): Doanh nghiệp đã xác minh xem/tải CV ứng viên qua luồng riêng tư.
      * Thực thi nghiêm ngặt thuật toán kiểm tra quyền 5 bước (Mục 11.3 Blueprint & BR-SEC-02).
      */
-    public function downloadForApplication(User $actor, int $applicationId): StreamedResponse
+    public function downloadForApplication(User $actor, int $applicationId, string $disposition = 'attachment'): StreamedResponse
     {
         // Bước 1: Kiểm tra vai trò company và trạng thái xác minh verified
         if ($actor->role !== 'company') {
@@ -394,13 +394,14 @@ class CVService
         }
 
         $safeFilename = str_replace('"', '', $cv->original_filename ?: 'candidate-cv.pdf');
+        $safeDisposition = $disposition === 'inline' ? 'inline' : 'attachment';
 
         return $disk->response(
             $cv->storage_key,
             $safeFilename,
             [
                 'Content-Type'        => 'application/pdf',
-                'Content-Disposition' => 'inline; filename="' . $safeFilename . '"',
+                'Content-Disposition' => $safeDisposition . '; filename="' . $safeFilename . '"',
                 'Cache-Control'       => 'private, no-store, max-age=0',
             ]
         );

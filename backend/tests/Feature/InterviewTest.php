@@ -283,7 +283,7 @@ class InterviewTest extends TestCase
         $ctx1 = $this->seedInterviewScenario('interview');
         $interview1 = new Interview();
         $interview1->application_id     = $ctx1['application']->id;
-        $interview1->scheduled_at       = now()->addHour();
+        $interview1->scheduled_at       = now()->subMinutes(5);
         $interview1->location_or_mode   = 'Office Room 302';
         $interview1->status             = 'scheduled';
         $interview1->created_by_user_id = $ctx1['companyAUser']->id;
@@ -306,7 +306,7 @@ class InterviewTest extends TestCase
         $ctx2 = $this->seedInterviewScenario('interview');
         $interview2 = new Interview();
         $interview2->application_id     = $ctx2['application']->id;
-        $interview2->scheduled_at       = now()->addHour();
+        $interview2->scheduled_at       = now()->subMinutes(5);
         $interview2->location_or_mode   = 'Online Meet';
         $interview2->status             = 'scheduled';
         $interview2->created_by_user_id = $ctx2['companyAUser']->id;
@@ -377,5 +377,110 @@ class InterviewTest extends TestCase
                 'location_or_mode' => 'Online',
             ])
             ->assertStatus(409);
+    }
+
+    public function test_cannot_complete_or_no_show_before_scheduled_time(): void
+    {
+        $ctx = $this->seedInterviewScenario('reviewing');
+        $appId = $ctx['application']->id;
+
+        $interviewId = $this->actingAs($ctx['companyAUser'], 'sanctum')
+            ->postJson("/api/v1/company/applications/{$appId}/interviews", [
+                'scheduled_at'     => now()->addHours(2)->toIso8601String(),
+                'location_or_mode' => 'Google Meet',
+            ])
+            ->assertStatus(201)
+            ->json('data.interview.id');
+
+        $this->actingAs($ctx['companyAUser'], 'sanctum')
+            ->postJson("/api/v1/company/interviews/{$interviewId}/complete")
+            ->assertStatus(409);
+
+        $this->actingAs($ctx['companyAUser'], 'sanctum')
+            ->postJson("/api/v1/company/interviews/{$interviewId}/no-show")
+            ->assertStatus(409);
+    }
+
+    public function test_schedule_requires_at_least_five_minutes_in_future_and_within_six_months(): void
+    {
+        $ctx = $this->seedInterviewScenario('reviewing');
+        $appId = $ctx['application']->id;
+
+        $this->actingAs($ctx['companyAUser'], 'sanctum')
+            ->postJson("/api/v1/company/applications/{$appId}/interviews", [
+                'scheduled_at'     => now()->addMinutes(2)->toIso8601String(),
+                'location_or_mode' => 'Online',
+            ])
+            ->assertStatus(422);
+
+        $this->actingAs($ctx['companyAUser'], 'sanctum')
+            ->postJson("/api/v1/company/applications/{$appId}/interviews", [
+                'scheduled_at'     => now()->addMonths(7)->toIso8601String(),
+                'location_or_mode' => 'Online',
+            ])
+            ->assertStatus(422);
+
+        $this->actingAs($ctx['companyAUser'], 'sanctum')
+            ->postJson("/api/v1/company/applications/{$appId}/interviews", [
+                'scheduled_at'     => now()->addMinutes(15)->toIso8601String(),
+                'location_or_mode' => 'Online',
+            ])
+            ->assertStatus(201);
+    }
+
+    public function test_expired_interview_sync_and_unlocks_new_schedule(): void
+    {
+        $ctx = $this->seedInterviewScenario('interview');
+        $app = $ctx['application'];
+
+        $expiredInterview = new Interview();
+        $expiredInterview->application_id     = $app->id;
+        $expiredInterview->scheduled_at       = now()->subMinutes(10);
+        $expiredInterview->location_or_mode   = 'Office';
+        $expiredInterview->status             = 'scheduled';
+        $expiredInterview->created_by_user_id = $ctx['companyAUser']->id;
+        $expiredInterview->save();
+
+        $this->artisan('app:sync-expirations')->assertExitCode(0);
+
+        $this->assertDatabaseHas('interviews', [
+            'id'     => $expiredInterview->id,
+            'status' => 'expired',
+        ]);
+        // BR-INT-05: application.status must remain unchanged
+        $this->assertDatabaseHas('applications', [
+            'id'     => $app->id,
+            'status' => 'interview',
+        ]);
+
+        // Idempotent: running sync again does not duplicate notifications
+        $this->artisan('app:sync-expirations')->assertExitCode(0);
+        $this->assertSame(
+            1,
+            \App\Models\Notification::where('user_id', $ctx['companyAUser']->id)
+                ->where('event_type', 'interview.expired')
+                ->where('related_id', $expiredInterview->id)
+                ->count()
+        );
+        $this->assertSame(
+            1,
+            \App\Models\Notification::where('user_id', $ctx['candidateUser']->id)
+                ->where('event_type', 'interview.expired')
+                ->where('related_id', $expiredInterview->id)
+                ->count()
+        );
+
+        // Expired interview cannot be cancelled or edited, but can be marked completed
+        $this->actingAs($ctx['companyAUser'], 'sanctum')
+            ->postJson("/api/v1/company/interviews/{$expiredInterview->id}/cancel", ['cancel_reason' => 'Test'])
+            ->assertStatus(409);
+
+        // Company can schedule a new interview because expired unlocked the active slot
+        $this->actingAs($ctx['companyAUser'], 'sanctum')
+            ->postJson("/api/v1/company/applications/{$app->id}/interviews", [
+                'scheduled_at'     => now()->addDays(2)->toIso8601String(),
+                'location_or_mode' => 'Google Meet',
+            ])
+            ->assertStatus(201);
     }
 }

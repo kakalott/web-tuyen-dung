@@ -1,22 +1,22 @@
 <template>
   <div class="score-breakdown-card">
-    <h3 class="card-title">Phân tích Độ phù hợp AI (AI Match Result)</h3>
+    <h3 class="card-title">Phân tích Độ phù hợp</h3>
     <div class="score-hero">
       <div class="score-circle">
         <span class="score-num">{{ formatNum(matchResult?.match_score) }}%</span>
-        <span class="score-caption">Match Score</span>
+        <span class="score-caption">Độ phù hợp</span>
       </div>
       <div class="score-metrics">
         <div class="metric-item">
-          <span class="metric-label">Semantic Similarity:</span>
+          <span class="metric-label">Độ tương đồng nội dung:</span>
           <span class="metric-value">{{ formatNum(matchResult?.semantic_similarity) }}%</span>
         </div>
         <div class="metric-item">
-          <span class="metric-label">Skill Coverage:</span>
+          <span class="metric-label">Tỷ lệ đáp ứng kỹ năng:</span>
           <span class="metric-value">
             {{ matchResult?.skill_coverage !== null && matchResult?.skill_coverage !== undefined
               ? `${formatNum(matchResult.skill_coverage * 100)}%`
-              : 'Không áp dụng (JD không yêu cầu kỹ năng bắt buộc — tính 100% ngữ nghĩa)' }}
+              : 'Không áp dụng' }}
           </span>
         </div>
       </div>
@@ -25,7 +25,7 @@
     <!-- Skills details -->
     <div class="skills-analysis">
       <div class="skill-group matched">
-        <h4>Kỹ năng phù hợp (Matched):</h4>
+        <h4>Kỹ năng phù hợp:</h4>
         <div class="pills-list">
           <span v-for="(s, idx) in matchedSkills" :key="idx" class="pill pill-matched">{{ skillName(s) }}</span>
           <span v-if="!matchedSkills.length" class="empty-pill">Không có</span>
@@ -33,7 +33,7 @@
       </div>
 
       <div class="skill-group missing">
-        <h4>Kỹ năng còn thiếu (Missing):</h4>
+        <h4>Kỹ năng còn thiếu:</h4>
         <div class="pills-list">
           <span v-for="(s, idx) in missingSkills" :key="idx" class="pill pill-missing">{{ skillName(s) }}</span>
           <span v-if="!missingSkills.length" class="empty-pill">Không có</span>

@@ -1,7 +1,7 @@
 <template>
   <div class="noti-bell-wrap" ref="wrapRef">
     <button type="button" @click="toggleDropdown" class="bell-btn" aria-label="Thông báo">
-      <span>🔔 Thông báo</span>
+      <span>Thông báo</span>
       <span v-if="store.unreadCount > 0" class="unread-badge">
         {{ store.unreadCount > 99 ? '99+' : store.unreadCount }}
       </span>

@@ -1,6 +1,5 @@
 <template>
   <div v-if="message" class="error-banner" role="alert">
-    <span class="error-icon">⚠️</span>
     <span class="error-text">{{ message }}</span>
   </div>
 </template>

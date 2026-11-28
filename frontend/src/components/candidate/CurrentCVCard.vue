@@ -20,7 +20,7 @@
     <!-- Khi chưa có CV -->
     <div v-if="!cv" class="empty-box">
       <p class="empty-main">
-        Tải lên file CV định dạng PDF để AI tự động trích xuất kỹ năng và hỗ trợ ứng tuyển nhanh.
+        Tải lên CV định dạng PDF để tự động tổng hợp kỹ năng và hỗ trợ ứng tuyển nhanh.
       </p>
       <p class="empty-sub">Hỗ trợ file PDF có lớp văn bản (không hỗ trợ ảnh scan).</p>
     </div>
@@ -30,7 +30,7 @@
       <div class="meta-row">
         <StatusBadge :status="cv.parse_status" domain="cv" />
         <span v-if="cv.review_status === 'confirmed'" class="review-pill confirmed">
-          ✓ Đã xác nhận kỹ năng — Sẵn sàng ứng tuyển
+          Đã xác nhận kỹ năng — Sẵn sàng ứng tuyển
         </span>
         <span v-else-if="cv.parse_status === 'processed'" class="review-pill pending">
           Chờ xác nhận kỹ năng

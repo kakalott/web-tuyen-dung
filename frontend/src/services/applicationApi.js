@@ -24,12 +24,16 @@ export const applicationApi = {
   // API-APP-08: Thay đổi trạng thái đơn
   changeStatus: (id, payload) => apiClient.request('PATCH', `/company/applications/${id}/status`, payload),
 
-  // API-APP-07: Download CV private stream
-  downloadCv: (id) => {
-    return apiClient.download(`/company/applications/${id}/cv`, `application-${id}-cv.pdf`);
+  // API-APP-07: Xem (inline) và Tải (attachment) CV private stream
+  viewCompanyApplicationCv: (id) => {
+    return apiClient.downloadBlob(`/company/applications/${id}/cv?disposition=inline`);
   },
 
   downloadCompanyApplicationCv: (id) => {
-    return apiClient.downloadBlob(`/company/applications/${id}/cv`);
+    return apiClient.downloadBlob(`/company/applications/${id}/cv?disposition=attachment`);
+  },
+
+  downloadCv: (id) => {
+    return apiClient.download(`/company/applications/${id}/cv?disposition=attachment`, `application-${id}-cv.pdf`);
   },
 };

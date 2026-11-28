@@ -40,6 +40,7 @@ const statusLabel = computed(() => {
     active: 'Đang hiển thị',
     closed: 'Đã đóng',
     hidden: 'Bị ẩn',
+    expired: 'Hết hạn',
 
     // Verification statuses
     unverified: 'Chưa xác minh',
@@ -57,6 +58,9 @@ const statusLabel = computed(() => {
     processed: 'Đã trích xuất',
     failed: 'Lỗi trích xuất',
   };
+  if (props.status === 'expired' && props.domain === 'interview') {
+    return 'Đã quá hạn';
+  }
   return map[props.status] || props.status;
 });
 
@@ -68,7 +72,7 @@ const badgeClass = computed(() => {
   if (['rejected', 'hidden', 'no_show', 'cancelled', 'failed'].includes(s)) {
     return 'badge-danger';
   }
-  if (['interview', 'unverified', 'reviewing', 'processing', 'draft'].includes(s)) {
+  if (['interview', 'unverified', 'reviewing', 'processing', 'draft', 'expired'].includes(s)) {
     return 'badge-warning';
   }
   if (['pending', 'scheduled', 'uploaded'].includes(s)) {

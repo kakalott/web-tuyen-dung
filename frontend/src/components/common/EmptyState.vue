@@ -1,6 +1,5 @@
 <template>
   <div class="empty-state">
-    <div class="empty-icon">📭</div>
     <p class="empty-text">{{ text }}</p>
   </div>
 </template>

@@ -8,17 +8,29 @@ use App\Models\Interview;
 use App\Models\Notification;
 use App\Models\User;
 use App\Support\DomainStates;
+use Carbon\Carbon;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class InterviewService
 {
+    public function __construct(private ?ExpirationSyncService $expirationSync = null)
+    {
+    }
+
+    private function syncExpirations(): ExpirationSyncService
+    {
+        return $this->expirationSync ??= app(ExpirationSyncService::class);
+    }
+
     /**
      * INT-001 (API-INT-01): Tạo lịch phỏng vấn mới & đồng bộ đơn sang trạng thái 'interview'.
      */
     public function schedule(User $actor, int $applicationId, array $dto): Interview
     {
+        $this->syncExpirations()->syncExpiredInterviews($applicationId);
+
         return DB::transaction(function () use ($actor, $applicationId, $dto) {
             /** @var Application $application */
             $application = Application::with(['job.company', 'candidateProfile.user'])
@@ -50,6 +62,17 @@ class InterviewService
                     'Đơn ứng tuyển này hiện đã có một lịch phỏng vấn đang chờ diễn ra.'
                 );
             }
+
+            $scheduledAt = Carbon::parse($dto['scheduled_at']);
+            $conflict = Interview::where('status', DomainStates::INT_SCHEDULED)
+                ->where('application_id', '!=', $application->id)
+                ->whereHas('application.job', fn ($q) => $q->where('company_id', $application->job->company_id))
+                ->whereBetween('scheduled_at', [
+                    $scheduledAt->copy()->subMinutes(30),
+                    $scheduledAt->copy()->addMinutes(30),
+                ])
+                ->with('application.candidateProfile.user:id,full_name')
+                ->first();
 
             $interview = new Interview([
                 'application_id'     => $application->id,
@@ -89,7 +112,20 @@ class InterviewService
                 )
             );
 
-            return $interview->load(['application', 'createdBy']);
+            $loaded = $interview->load(['application', 'createdBy']);
+            if ($conflict) {
+                $candidateName = $conflict->application?->candidateProfile?->user?->full_name ?? 'ứng viên khác';
+                $loaded->setAttribute(
+                    'conflict_warning',
+                    sprintf(
+                        'Lưu ý: Doanh nghiệp đã có lịch phỏng vấn khác với %s lúc %s (trong khoảng ±30 phút).',
+                        $candidateName,
+                        $conflict->scheduled_at->timezone(config('app.timezone', 'Asia/Ho_Chi_Minh'))->format('H:i d/m/Y')
+                    )
+                );
+            }
+
+            return $loaded;
         });
     }
 
@@ -98,6 +134,8 @@ class InterviewService
      */
     public function update(User $actor, int $id, array $dto): Interview
     {
+        $this->syncExpirations()->syncExpiredInterviews();
+
         return DB::transaction(function () use ($actor, $id, $dto) {
             /** @var Interview $interview */
             $interview = Interview::with(['application.job.company', 'application.candidateProfile.user'])
@@ -141,6 +179,8 @@ class InterviewService
      */
     public function cancel(User $actor, int $id, ?string $reason = null): Interview
     {
+        $this->syncExpirations()->syncExpiredInterviews();
+
         return DB::transaction(function () use ($actor, $id, $reason) {
             /** @var Interview $interview */
             $interview = Interview::lockForUpdate()->findOrFail($id);
@@ -207,6 +247,8 @@ class InterviewService
      */
     public function complete(User $actor, int $id, ?string $note = null): Interview
     {
+        $this->syncExpirations()->syncExpiredInterviews();
+
         return DB::transaction(function () use ($actor, $id, $note) {
             /** @var Interview $interview */
             $interview = Interview::with(['application.job.company'])
@@ -215,10 +257,17 @@ class InterviewService
 
             $this->assertCompanyOwnership($actor, $interview->application);
 
-            if ($interview->status !== DomainStates::INT_SCHEDULED) {
+            if (!in_array($interview->status, [DomainStates::INT_SCHEDULED, DomainStates::INT_EXPIRED], true)) {
                 throw new HttpException(
                     409,
-                    'Chỉ có thể đánh dấu hoàn thành đối với lịch phỏng vấn đang ở trạng thái scheduled.'
+                    'Chỉ có thể đánh dấu hoàn thành đối với lịch phỏng vấn đang ở trạng thái scheduled hoặc expired.'
+                );
+            }
+
+            if ($interview->scheduled_at && now()->lt($interview->scheduled_at)) {
+                throw new HttpException(
+                    409,
+                    'STATE_CONFLICT: Chưa đến thời gian phỏng vấn nên không thể đánh dấu hoàn thành.'
                 );
             }
 
@@ -237,6 +286,8 @@ class InterviewService
      */
     public function noShow(User $actor, int $id, ?string $note = null): Interview
     {
+        $this->syncExpirations()->syncExpiredInterviews();
+
         return DB::transaction(function () use ($actor, $id, $note) {
             /** @var Interview $interview */
             $interview = Interview::with(['application.job.company'])
@@ -245,10 +296,17 @@ class InterviewService
 
             $this->assertCompanyOwnership($actor, $interview->application);
 
-            if ($interview->status !== DomainStates::INT_SCHEDULED) {
+            if (!in_array($interview->status, [DomainStates::INT_SCHEDULED, DomainStates::INT_EXPIRED], true)) {
                 throw new HttpException(
                     409,
-                    'Chỉ có thể ghi nhận vắng mặt đối với lịch phỏng vấn đang ở trạng thái scheduled.'
+                    'Chỉ có thể ghi nhận vắng mặt đối với lịch phỏng vấn đang ở trạng thái scheduled hoặc expired.'
+                );
+            }
+
+            if ($interview->scheduled_at && now()->lt($interview->scheduled_at)) {
+                throw new HttpException(
+                    409,
+                    'STATE_CONFLICT: Chưa đến thời gian phỏng vấn nên không thể ghi nhận vắng mặt.'
                 );
             }
 

@@ -72,7 +72,7 @@
                 <strong>{{ doc.original_filename }}</strong>
               </div>
               <button type="button" @click="handleViewDoc(doc.id)" class="btn-view-doc">
-                📄 Xem tài liệu
+                Xem tài liệu
               </button>
             </div>
           </div>

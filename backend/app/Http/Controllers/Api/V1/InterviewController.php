@@ -36,6 +36,7 @@ class InterviewController extends Controller
             'data' => [
                 'interview'          => (new InterviewResource($interview))->resolve($request),
                 'application_status' => $interview->application->status,
+                'conflict_warning'   => $interview->conflict_warning ?? null,
             ],
         ], 201);
     }
@@ -56,7 +57,8 @@ class InterviewController extends Controller
 
         return response()->json([
             'data' => [
-                'interview' => (new InterviewResource($updated))->resolve($request),
+                'interview'        => (new InterviewResource($updated))->resolve($request),
+                'conflict_warning' => $updated->conflict_warning ?? null,
             ],
         ]);
     }

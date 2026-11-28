@@ -23,6 +23,12 @@ export const adminApi = {
   viewCompanyDocumentBlob: (companyId, docId) =>
     apiClient.downloadBlob(`/admin/companies/${companyId}/documents/${docId}/file`),
 
+  // Danh sách tin tuyển dụng cho Admin theo tab & search
+  listJobs: (params = {}) => {
+    const q = new URLSearchParams(params).toString();
+    return apiClient.request('GET', `/admin/jobs${q ? `?${q}` : ''}`);
+  },
+
   // API-ADM-04: Danh sách tin tuyển dụng chờ duyệt
   getPendingJobs: () => apiClient.request('GET', '/admin/jobs/pending'),
 
@@ -34,6 +40,9 @@ export const adminApi = {
 
   // API-ADM-07: Ẩn tin vi phạm
   hideJob: (id, payload) => apiClient.request('PATCH', `/admin/jobs/${id}/hide`, payload),
+
+  // Gỡ ẩn / Mở hiển thị lại tin tuyển dụng
+  unhideJob: (id, payload = {}) => apiClient.request('PATCH', `/admin/jobs/${id}/unhide`, payload),
 
   // API-CAT-01: Danh sách kỹ năng chuẩn có phân trang & search
   getSkills: (params = {}) => {

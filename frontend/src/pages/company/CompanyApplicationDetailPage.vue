@@ -35,12 +35,20 @@
             </div>
           </div>
 
-          <!-- Download CV Button Component (Private stream blob) -->
-          <CVAccessButtons :application-id="application.id" @downloaded="loadData" />
+          <!-- CV Access Buttons Component (Private stream blob: Xem CV / Tải CV) -->
+          <CVAccessButtons
+            :application-id="application.id"
+            :cv-filename="application.cv_filename || application.cv?.original_filename || 'CV_Ung_Vien.pdf'"
+            @viewed="loadData"
+            @downloaded="loadData"
+          />
         </div>
 
         <!-- ScoreBreakdown Component giải thích điểm AI -->
         <ScoreBreakdown v-if="matchResult" :match-result="matchResult" />
+        <div v-else class="card no-match-card">
+          Chưa có đánh giá độ phù hợp cho hồ sơ này.
+        </div>
 
         <!-- Component Quản lý Lịch phỏng vấn -->
         <InterviewTimeline
@@ -66,7 +74,7 @@
               :disabled="actionLoading"
               class="btn-flow btn-primary-flow"
             >
-              {{ actionLoading ? 'Đang mở CV...' : '📄 Xem CV & Bắt đầu xem xét' }}
+              {{ actionLoading ? 'Đang mở CV...' : 'Xem CV & Bắt đầu xem xét' }}
             </button>
             <button
               @click="openRejectModal"
@@ -85,7 +93,7 @@
               :disabled="actionLoading"
               class="btn-flow btn-indigo-flow"
             >
-              📅 Duyệt &amp; Lên lịch phỏng vấn
+              Duyệt &amp; Lên lịch phỏng vấn
             </button>
             <button
               @click="changeAppStatus('passed')"
@@ -207,6 +215,7 @@
             <input
               v-model="scheduleForm.scheduled_at"
               type="datetime-local"
+              :min="minScheduleDateTime"
               required
               class="modal-input"
             />
@@ -360,8 +369,17 @@ const handleConfirmReject = async () => {
 };
 
 // 4. Mở modal lên lịch phỏng vấn
+const getLocalMinDateTime = () => {
+  const dt = new Date(Date.now() + 5 * 60 * 1000);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+};
+
+const minScheduleDateTime = ref(getLocalMinDateTime());
+
 const openScheduleModal = () => {
   scheduleError.value = '';
+  minScheduleDateTime.value = getLocalMinDateTime();
   scheduleForm.value = {
     scheduled_at: '',
     location_or_mode: '',
@@ -374,13 +392,19 @@ const handleConfirmSchedule = async () => {
   actionLoading.value = true;
   scheduleError.value = '';
   try {
-    await interviewApi.schedule(application.value.id, {
-      scheduled_at: scheduleForm.value.scheduled_at,
+    const isoScheduledAt = scheduleForm.value.scheduled_at
+      ? new Date(scheduleForm.value.scheduled_at).toISOString()
+      : '';
+    const res = await interviewApi.schedule(application.value.id, {
+      scheduled_at: isoScheduledAt,
       location_or_mode: scheduleForm.value.location_or_mode,
       notes: scheduleForm.value.notes,
     });
     showScheduleModal.value = false;
     await loadData();
+    if (res?.data?.conflict_warning) {
+      alert(res.data.conflict_warning);
+    }
   } catch (err) {
     scheduleError.value = err.message || 'Lên lịch phỏng vấn thất bại.';
   } finally {

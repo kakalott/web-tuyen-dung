@@ -19,7 +19,7 @@
 
     <!-- Cảnh báo nếu chưa verified -->
     <div v-if="!isVerified" class="unverified-alert">
-      ⚠️ <strong>Lưu ý:</strong> Tài khoản của bạn đang ở trạng thái <em>Chưa xác minh</em>. Bạn cần được Admin phê duyệt trước khi có thể đăng tin tuyển dụng mới.
+      <strong>Lưu ý:</strong> Tài khoản của bạn đang ở trạng thái <em>Chưa xác minh</em>. Bạn cần được Admin phê duyệt trước khi có thể đăng tin tuyển dụng mới.
     </div>
 
     <!-- Bộ lọc trạng thái -->
@@ -28,9 +28,9 @@
         <label>Trạng thái duyệt:</label>
         <select v-model="filters.review_status" @change="loadJobs" class="select-filter">
           <option value="">Tất cả</option>
-          <option value="pending">Chờ duyệt (pending)</option>
-          <option value="approved">Đã duyệt (approved)</option>
-          <option value="rejected">Bị từ chối (rejected)</option>
+          <option value="pending">Chờ duyệt</option>
+          <option value="approved">Đã duyệt</option>
+          <option value="rejected">Bị từ chối</option>
         </select>
       </div>
 
@@ -38,10 +38,11 @@
         <label>Trạng thái hiển thị:</label>
         <select v-model="filters.publication_status" @change="loadJobs" class="select-filter">
           <option value="">Tất cả</option>
-          <option value="not_public">Chưa công khai (not_public)</option>
-          <option value="active">Đang hoạt động (active)</option>
-          <option value="closed">Đã đóng (closed)</option>
-          <option value="hidden">Bị ẩn bởi Admin (hidden)</option>
+          <option value="not_public">Chưa công khai</option>
+          <option value="active">Đang hoạt động</option>
+          <option value="expired">Đã hết hạn</option>
+          <option value="closed">Đã đóng</option>
+          <option value="hidden">Bị ẩn bởi Admin</option>
         </select>
       </div>
     </div>

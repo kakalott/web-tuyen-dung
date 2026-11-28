@@ -72,4 +72,9 @@ class JobPolicy
     {
         return $user->role === 'admin';
     }
+
+    public function unhide(User $user, Job $job): bool
+    {
+        return $user->role === 'admin';
+    }
 }

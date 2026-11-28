@@ -149,7 +149,7 @@
                     @click="handleViewPdf(app.cv_id)"
                     class="cv-link-btn"
                   >
-                    📄 {{ app.cv_filename || `CV #${app.cv_id}` }}
+                    {{ app.cv_filename || `CV #${app.cv_id}` }}
                   </button>
                   <span v-else class="text-muted">Không rõ file CV</span>
                 </span>
@@ -158,7 +158,7 @@
 
               <!-- Lịch phỏng vấn gần nhất nếu có -->
               <div v-if="app.interviews && app.interviews.length" class="interview-highlight">
-                <span class="interview-label">📅 Lịch phỏng vấn gần nhất:</span>
+                <span class="interview-label">Lịch phỏng vấn gần nhất:</span>
                 <span>{{ formatDate(app.interviews[0].scheduled_at) }}</span>
                 <span v-if="app.interviews[0].location_or_mode">
                   — {{ app.interviews[0].location_or_mode }}

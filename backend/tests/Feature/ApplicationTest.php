@@ -315,4 +315,57 @@ class ApplicationTest extends TestCase
             ])
             ->assertStatus(409);
     }
+
+    public function test_company_cv_endpoint_supports_inline_view_and_attachment_download(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('private_cvs');
+
+        [$companyUser, , $job] = $this->createVerifiedCompanyWithJob();
+
+        $candUser = new User();
+        $candUser->name = 'Candidate CV';
+        $candUser->email = 'cand_cv_' . uniqid() . '@example.com';
+        $candUser->password = bcrypt('Password123!');
+        $candUser->role = 'candidate';
+        $candUser->account_status = 'active';
+        $candUser->save();
+
+        $candProfile = CandidateProfile::create([
+            'user_id' => $candUser->id,
+        ]);
+
+        $storageKey = 'cvs/sample-cv.pdf';
+        \Illuminate\Support\Facades\Storage::disk('private_cvs')->put($storageKey, '%PDF-1.4 sample');
+
+        $cv = new CandidateCV();
+        $cv->candidate_profile_id = $candProfile->id;
+        $cv->original_filename    = 'NguyenVanA_CV.pdf';
+        $cv->storage_key          = $storageKey;
+        $cv->file_size            = 15;
+        $cv->mime_type            = 'application/pdf';
+        $cv->sha256               = hash('sha256', '%PDF-1.4 sample');
+        $cv->parse_status         = 'processed';
+        $cv->uploaded_at          = now();
+        $cv->save();
+
+        $app = new Application();
+        $app->candidate_profile_id = $candProfile->id;
+        $app->job_id               = $job->id;
+        $app->cv_id                = $cv->id;
+        $app->status               = 'reviewing';
+        $app->applied_at           = now();
+        $app->save();
+
+        $inlineRes = $this->actingAs($companyUser, 'sanctum')
+            ->get("/api/v1/company/applications/{$app->id}/cv?disposition=inline");
+        $inlineRes->assertStatus(200);
+        $this->assertStringContainsString('inline;', (string) $inlineRes->headers->get('Content-Disposition'));
+        $this->assertStringContainsString('NguyenVanA_CV.pdf', (string) $inlineRes->headers->get('Content-Disposition'));
+
+        $attachRes = $this->actingAs($companyUser, 'sanctum')
+            ->get("/api/v1/company/applications/{$app->id}/cv?disposition=attachment");
+        $attachRes->assertStatus(200);
+        $this->assertStringContainsString('attachment;', (string) $attachRes->headers->get('Content-Disposition'));
+        $this->assertStringContainsString('NguyenVanA_CV.pdf', (string) $attachRes->headers->get('Content-Disposition'));
+    }
 }

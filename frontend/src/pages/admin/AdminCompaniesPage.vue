@@ -7,7 +7,7 @@
           Quản lý xác minh, theo dõi chỉ số vi phạm và thu hồi quyền đăng tin của doanh nghiệp
         </p>
       </div>
-      <button @click="loadCompanies" class="btn-refresh">🔄 Làm mới</button>
+      <button @click="loadCompanies" class="btn-refresh">Làm mới</button>
     </div>
 
     <!-- Thanh 2 Tab -->
@@ -79,7 +79,7 @@
                   {{ reqStatusLabel(c.verification_request_status) }}
                 </span>
                 <span class="doc-count-text">
-                  📎 {{ c.documents_count ?? 0 }} tài liệu
+                  {{ c.documents_count ?? 0 }} tài liệu
                   <span v-if="c.verification_submitted_at">
                     • Gửi: {{ formatDate(c.verification_submitted_at) }}
                   </span>

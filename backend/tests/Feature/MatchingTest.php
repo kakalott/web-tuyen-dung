@@ -541,4 +541,109 @@ class MatchingTest extends TestCase
                 'job_ids' => [$ctx['jobWithSkills']->id],
             ])->assertStatus(403);
     }
+
+    public function test_company_applicants_list_auto_calculates_missing_scores_for_old_applications(): void
+    {
+        $ctx = $this->seedBaseFixtures();
+
+        $app = new \App\Models\Application();
+        $app->candidate_profile_id = $ctx['cv']->candidate_profile_id;
+        $app->job_id               = $ctx['jobWithSkills']->id;
+        $app->cv_id                = $ctx['cv']->id;
+        $app->status               = 'pending';
+        $app->applied_at           = now()->subDays(3);
+        $app->save();
+
+        $mockAI = Mockery::mock(PythonAIClient::class);
+        $mockAI->shouldReceive('scoreMatching')
+            ->once()
+            ->andReturn([
+                'baseline_score'           => 65.50,
+                'semantic_similarity'      => 0.85,
+                'skill_coverage'           => 0.666667,
+                'match_score'              => 78.50,
+                'matched_skills'           => [$ctx['skillPhp']->id, $ctx['skillLaravel']->id],
+                'missing_skills'           => [$ctx['skillDocker']->id],
+                'matched_preferred_skills' => [],
+                'model_name'               => 'paraphrase-multilingual-MiniLM-L12-v2',
+                'algorithm_version'        => 'hybrid-v1',
+                'warnings'                 => [],
+            ]);
+        $this->app->instance(PythonAIClient::class, $mockAI);
+
+        $res = $this->actingAs($ctx['companyUser'], 'sanctum')
+            ->getJson("/api/v1/company/jobs/{$ctx['jobWithSkills']->id}/applications")
+            ->assertStatus(200)
+            ->assertJsonPath('data.meta.ai_unavailable', false);
+
+        $firstItem = $res->json('data.items.0');
+        $this->assertNotNull($firstItem['match_score']);
+        $this->assertSame($ctx['cv']->original_filename, $firstItem['cv_filename']);
+
+        $this->assertDatabaseHas('ai_match_results', [
+            'cv_id'  => $ctx['cv']->id,
+            'job_id' => $ctx['jobWithSkills']->id,
+        ]);
+    }
+
+    public function test_company_application_detail_auto_calculates_missing_score_and_returns_cv_filename(): void
+    {
+        $ctx = $this->seedBaseFixtures();
+
+        $app = new \App\Models\Application();
+        $app->candidate_profile_id = $ctx['cv']->candidate_profile_id;
+        $app->job_id               = $ctx['jobNoSkills']->id;
+        $app->cv_id                = $ctx['cv']->id;
+        $app->status               = 'pending';
+        $app->applied_at           = now()->subDays(2);
+        $app->save();
+
+        $mockAI = Mockery::mock(PythonAIClient::class);
+        $mockAI->shouldReceive('scoreMatching')
+            ->once()
+            ->andReturn([
+                'baseline_score'           => 40.00,
+                'semantic_similarity'      => 0.78,
+                'skill_coverage'           => null,
+                'match_score'              => 78.00,
+                'matched_skills'           => [],
+                'missing_skills'           => [],
+                'matched_preferred_skills' => [],
+                'model_name'               => 'paraphrase-multilingual-MiniLM-L12-v2',
+                'algorithm_version'        => 'hybrid-v1',
+                'warnings'                 => [],
+            ]);
+        $this->app->instance(PythonAIClient::class, $mockAI);
+
+        $this->actingAs($ctx['companyUser'], 'sanctum')
+            ->getJson("/api/v1/company/applications/{$app->id}")
+            ->assertStatus(200)
+            ->assertJsonPath('data.application.cv_filename', $ctx['cv']->original_filename)
+            ->assertJsonPath('data.match_result.match_score', 78);
+    }
+
+    public function test_company_applicants_list_handles_ai_down_gracefully_without_fake_zero(): void
+    {
+        $ctx = $this->seedBaseFixtures();
+
+        $app = new \App\Models\Application();
+        $app->candidate_profile_id = $ctx['cv']->candidate_profile_id;
+        $app->job_id               = $ctx['jobWithSkills']->id;
+        $app->cv_id                = $ctx['cv']->id;
+        $app->status               = 'pending';
+        $app->applied_at           = now()->subDay();
+        $app->save();
+
+        $mockFail = Mockery::mock(PythonAIClient::class);
+        $mockFail->shouldReceive('scoreMatching')
+            ->once()
+            ->andThrow(new RuntimeException('AI_SERVICE_UNAVAILABLE', 502));
+        $this->app->instance(PythonAIClient::class, $mockFail);
+
+        $this->actingAs($ctx['companyUser'], 'sanctum')
+            ->getJson("/api/v1/company/jobs/{$ctx['jobWithSkills']->id}/applications")
+            ->assertStatus(200)
+            ->assertJsonPath('data.meta.ai_unavailable', true)
+            ->assertJsonPath('data.items.0.match_score', null);
+    }
 }

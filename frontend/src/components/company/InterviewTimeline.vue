@@ -20,6 +20,7 @@
           <input
             v-model="newForm.scheduled_at"
             type="datetime-local"
+            :min="minScheduleDateTime"
             required
             class="input-field"
           />
@@ -71,7 +72,7 @@
         class="timeline-item"
       >
         <div class="item-head">
-          <span class="item-time">📅 {{ formatDatetime(item.scheduled_at) }}</span>
+          <span class="item-time">{{ formatDatetime(item.scheduled_at) }}</span>
           <StatusBadge :status="item.status" domain="interview" />
         </div>
 
@@ -83,23 +84,26 @@
           </p>
         </div>
 
-        <!-- Thao tác nếu status = 'scheduled' -->
-        <div v-if="item.status === 'scheduled'" class="item-actions">
+        <!-- Thao tác nếu status = 'scheduled' hoặc 'expired' -->
+        <div v-if="item.status === 'scheduled' || item.status === 'expired'" class="item-actions">
           <button
             @click="handleComplete(item.id)"
+            :disabled="!hasReachedScheduleTime(item.scheduled_at)"
             class="btn-action complete"
-            title="Đánh dấu đã phỏng vấn thành công"
+            :title="hasReachedScheduleTime(item.scheduled_at) ? 'Đánh dấu đã phỏng vấn thành công' : 'Chưa đến thời gian phỏng vấn'"
           >
             ✓ Hoàn tất
           </button>
           <button
             @click="handleNoShow(item.id)"
+            :disabled="!hasReachedScheduleTime(item.scheduled_at)"
             class="btn-action no-show"
-            title="Đánh dấu ứng viên vắng mặt"
+            :title="hasReachedScheduleTime(item.scheduled_at) ? 'Đánh dấu ứng viên vắng mặt' : 'Chưa đến thời gian phỏng vấn'"
           >
             Ứng viên vắng
           </button>
           <button
+            v-if="item.status === 'scheduled'"
             @click="promptCancel(item.id)"
             class="btn-action cancel"
           >
@@ -139,6 +143,17 @@ const newForm = ref({
   notes: '',
 });
 
+const minScheduleDateTime = computed(() => {
+  const dt = new Date(Date.now() + 5 * 60 * 1000);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+});
+
+const hasReachedScheduleTime = (dt) => {
+  if (!dt) return false;
+  return new Date(dt).getTime() <= Date.now();
+};
+
 // Chỉ cho phép lên lịch nếu chưa có buổi nào đang ở trạng thái 'scheduled'
 const canSchedule = computed(() => {
   return !props.interviews.some((item) => item.status === 'scheduled');
@@ -148,14 +163,20 @@ const handleCreateSchedule = async () => {
   submitting.value = true;
   formError.value = '';
   try {
-    await interviewApi.schedule(props.applicationId, {
-      scheduled_at: newForm.value.scheduled_at,
+    const isoScheduledAt = newForm.value.scheduled_at
+      ? new Date(newForm.value.scheduled_at).toISOString()
+      : '';
+    const res = await interviewApi.schedule(props.applicationId, {
+      scheduled_at: isoScheduledAt,
       location_or_mode: newForm.value.location_or_mode,
       notes: newForm.value.notes,
     });
     showScheduleForm.value = false;
     newForm.value = { scheduled_at: '', location_or_mode: '', notes: '' };
     emit('refresh');
+    if (res?.data?.conflict_warning) {
+      alert(res.data.conflict_warning);
+    }
   } catch (err) {
     formError.value = err.message || 'Lên lịch phỏng vấn thất bại.';
   } finally {
@@ -317,6 +338,11 @@ const formatDatetime = (dt) => {
 .error-msg {
   color: #dc2626;
   font-size: 0.75rem;
+}
+
+.btn-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .empty-hint {

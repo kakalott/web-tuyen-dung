@@ -16,13 +16,13 @@
 
       <!-- Trạng thái Confirmed -->
       <div v-else-if="extraction.review_status === 'confirmed'" class="alert-success">
-        <p><strong>Đã xác nhận.</strong> CV này đã sẵn sàng để AI Matching phân tích.</p>
+        <p><strong>Đã xác nhận.</strong> CV này đã sẵn sàng để hệ thống phân tích độ phù hợp.</p>
         <div class="confirmed-text-preview">
           <label>Nội dung đã xác nhận:</label>
           <pre class="text-preview">{{ extraction.confirmed_text }}</pre>
         </div>
         <router-link to="/candidate/recommendations" class="btn-primary" style="display: inline-block; margin-top: 1rem;">
-          Xem gợi ý việc làm (AI) →
+          Xem gợi ý việc làm →
         </router-link>
       </div>
 
@@ -40,7 +40,7 @@
         </div>
 
         <button type="submit" class="btn-confirm" :disabled="submitting">
-          {{ submitting ? 'Đang xác nhận...' : '✓ Xác nhận dữ liệu CV' }}
+          {{ submitting ? 'Đang xác nhận...' : 'Xác nhận dữ liệu CV' }}
         </button>
       </form>
     </div>

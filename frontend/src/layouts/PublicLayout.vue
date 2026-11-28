@@ -3,7 +3,7 @@
     <header class="public-header">
       <div class="container header-container">
         <router-link to="/jobs" class="brand">
-          <span class="brand-title">Hệ thống Tuyển dụng AI</span>
+          <span class="brand-title">Cổng Tuyển dụng &amp; Kết nối Việc làm</span>
         </router-link>
         <nav class="public-nav">
           <router-link to="/jobs" class="nav-link">Việc làm</router-link>
@@ -50,7 +50,7 @@
 
     <footer class="public-footer">
       <div class="container footer-container">
-        <p>&copy; 2026 Hệ thống Tuyển dụng AI Decoupled. Mọi quyền được bảo lưu.</p>
+        <p>&copy; 2026 Cổng Tuyển dụng &amp; Kết nối Việc làm. Mọi quyền được bảo lưu.</p>
       </div>
     </footer>
   </div>

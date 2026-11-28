@@ -22,12 +22,12 @@ class ReviewJobRequest extends FormRequest
         }
 
         return [
-            'decision' => ['required', 'string', Rule::in(['approve', 'reject'])],
+            'decision' => ['required', 'string', Rule::in(['approve', 'reject', 'request_changes'])],
             'reason'   => [
                 'nullable',
                 'string',
                 'max:1000',
-                Rule::requiredIf(fn () => $this->input('decision') === 'reject'),
+                Rule::requiredIf(fn () => in_array($this->input('decision'), ['reject', 'request_changes'], true)),
             ],
         ];
     }
@@ -35,9 +35,9 @@ class ReviewJobRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'decision.in'       => 'Quyết định kiểm duyệt chỉ chấp nhận approve hoặc reject.',
-            'reason.required'   => 'Vui lòng nhập lý do khi từ chối hoặc ẩn tin tuyển dụng.',
-            'reason.required_if'=> 'Bắt buộc nhập lý do khi từ chối tin tuyển dụng.',
+            'decision.in'       => 'Quyết định kiểm duyệt chỉ chấp nhận approve, reject hoặc request_changes.',
+            'reason.required'   => 'Vui lòng nhập lý do khi từ chối, yêu cầu cải thiện hoặc ẩn tin tuyển dụng.',
+            'reason.required_if'=> 'Bắt buộc nhập lý do khi từ chối hoặc yêu cầu cải thiện tin tuyển dụng.',
         ];
     }
 }
