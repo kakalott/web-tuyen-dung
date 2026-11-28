@@ -102,6 +102,21 @@
           </span>
         </label>
 
+        <div
+          v-if="modalMode === 'approve' && (company.revoked_hidden_jobs_count ?? 0) > 0"
+          class="restore-box"
+        >
+          <label class="checkbox-row">
+            <input type="checkbox" v-model="restoreHiddenJobs" />
+            <span>
+              Tự động hiển thị lại <strong>{{ company.revoked_hidden_jobs_count }}</strong> tin tuyển dụng đã duyệt còn hiệu lực bị tạm ẩn khi thu hồi xác minh
+            </span>
+          </label>
+          <p class="restore-hint">
+            Các tin bị ẩn riêng lẻ do vi phạm nội dung hoặc đã quá hạn nộp hồ sơ sẽ không bị mở lại.
+          </p>
+        </div>
+
         <div v-if="modalError" class="modal-error">{{ modalError }}</div>
 
         <div class="modal-actions">
@@ -136,6 +151,7 @@ const modalOpen = ref(false);
 const modalMode = ref('approve'); // 'approve' | 'revoke' | 'request_info' | 'reject'
 const modalNote = ref('');
 const hideActiveJobs = ref(true);
+const restoreHiddenJobs = ref(true);
 const modalError = ref('');
 
 const modalTitle = computed(() => {
@@ -163,6 +179,7 @@ const openModal = (mode) => {
   modalMode.value = mode;
   modalNote.value = mode === 'approve' ? 'Hồ sơ doanh nghiệp hợp lệ.' : '';
   hideActiveJobs.value = true;
+  restoreHiddenJobs.value = true;
   modalError.value = '';
   modalOpen.value = true;
 };
@@ -191,6 +208,7 @@ const submitModal = () => {
     verification_status: modalMode.value === 'approve' ? 'verified' : 'unverified',
     note: modalNote.value.trim() || null,
     hide_active_jobs: modalMode.value === 'revoke' ? hideActiveJobs.value : false,
+    restore_hidden_jobs: modalMode.value === 'approve' ? restoreHiddenJobs.value : false,
   });
 };
 
@@ -373,6 +391,23 @@ const formatDate = (ds) => (ds ? new Date(ds).toLocaleString('vi-VN') : '—');
   font-size: 0.85rem;
   color: #334155;
   cursor: pointer;
+}
+
+.restore-box {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 0.375rem;
+  padding: 0.65rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.restore-hint {
+  margin: 0;
+  font-size: 0.75rem;
+  color: #166534;
+  padding-left: 1.35rem;
 }
 
 .modal-error {

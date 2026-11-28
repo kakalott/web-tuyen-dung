@@ -620,4 +620,121 @@ class CompanyTest extends TestCase
         Sanctum::actingAs($compUser);
         $this->deleteJson("/api/v1/company/verification/documents/{$docId}")->assertStatus(409);
     }
+
+    public function test_reverify_company_auto_restores_only_valid_revoked_jobs(): void
+    {
+        $lookups = $this->seedLookupsForCompanyJobs();
+        [$compUser, $company] = $this->createCompanyUser('restore_jobs@invalid.test');
+        $company->verification_status = 'verified';
+        $company->verification_request_status = 'approved';
+        $company->verified_at = now();
+        $company->save();
+
+        // Job A: approved, active, còn hạn -> sẽ bị ẩn khi thu hồi và được khôi phục khi duyệt lại
+        $jobA = $this->createJobForCompany($company, $lookups, 'approved', 'active', 'Job A Valid');
+        $jobA->expires_at = now()->addDays(10);
+        $jobA->save();
+
+        // Job B: approved, hidden do vi phạm nội dung -> KHÔNG được khôi phục
+        $jobB = $this->createJobForCompany($company, $lookups, 'approved', 'hidden', 'Job B Violation');
+        $jobB->hidden_reason = 'Vi phạm nội dung lừa đảo';
+        $jobB->save();
+
+        // Job C: approved, active lúc thu hồi, sau đó hết hạn -> KHÔNG được khôi phục
+        $jobC = $this->createJobForCompany($company, $lookups, 'approved', 'active', 'Job C Expired');
+        $jobC->expires_at = now()->addMinutes(5);
+        $jobC->save();
+
+        // Job D: approved, closed -> giữ nguyên closed
+        $jobD = $this->createJobForCompany($company, $lookups, 'approved', 'closed', 'Job D Closed');
+
+        $admin = $this->createAdminUser();
+        Sanctum::actingAs($admin);
+
+        // Bước 1: Thu hồi xác minh (hide_active_jobs = true)
+        $this->patchJson("/api/v1/admin/companies/{$company->id}/verification", [
+            'action'           => 'reject',
+            'note'             => 'Cần kiểm tra giấy phép',
+            'hide_active_jobs' => true,
+        ])->assertStatus(200);
+
+        $this->assertEquals('hidden', $jobA->fresh()->publication_status);
+        $this->assertStringStartsWith(\App\Services\AdminService::REVOKED_HIDDEN_PREFIX, $jobA->fresh()->hidden_reason);
+
+        // Bước 2: Mô phỏng Job C hết hạn trước khi duyệt lại
+        $jobC->expires_at = now()->subDay();
+        $jobC->save();
+
+        // Kiểm tra revoked_hidden_jobs_count chỉ đếm Job A (1 tin)
+        $this->getJson("/api/v1/admin/companies/{$company->id}")
+            ->assertStatus(200)
+            ->assertJsonPath('data.revoked_hidden_jobs_count', 1);
+
+        // Bước 3: Admin phê duyệt lại (restore_hidden_jobs = true)
+        $reverifyRes = $this->patchJson("/api/v1/admin/companies/{$company->id}/verification", [
+            'action'              => 'approve',
+            'note'                => 'Đã bổ sung giấy phép hợp lệ',
+            'restore_hidden_jobs' => true,
+        ]);
+
+        $reverifyRes->assertStatus(200)
+            ->assertJsonPath('data.verification_status', 'verified')
+            ->assertJsonPath('data.restored_jobs_count', 1);
+
+        // Job A trở lại active và xuất hiện ở GET /api/v1/jobs
+        $this->assertEquals('active', $jobA->fresh()->publication_status);
+        $this->assertNull($jobA->fresh()->hidden_reason);
+        $this->getJson('/api/v1/jobs')
+            ->assertStatus(200)
+            ->assertJsonCount(1, 'data.items')
+            ->assertJsonPath('data.items.0.id', $jobA->id);
+
+        // Job B, Job C vẫn hidden; Job D vẫn closed
+        $this->assertEquals('hidden', $jobB->fresh()->publication_status);
+        $this->assertEquals('Vi phạm nội dung lừa đảo', $jobB->fresh()->hidden_reason);
+        $this->assertEquals('hidden', $jobC->fresh()->publication_status);
+        $this->assertEquals('closed', $jobD->fresh()->publication_status);
+
+        // Notification company.verified có đề cập tự động hiển thị lại 1 tin
+        $notif = \App\Models\Notification::where('user_id', $compUser->id)
+            ->where('event_type', 'company.verified')
+            ->latest('id')
+            ->first();
+        $this->assertNotNull($notif);
+        $this->assertStringContainsString('1 tin tuyển dụng còn hiệu lực', $notif->content);
+    }
+
+    public function test_reverify_company_does_not_restore_jobs_when_flag_is_false(): void
+    {
+        $lookups = $this->seedLookupsForCompanyJobs();
+        [, $company] = $this->createCompanyUser('no_restore@invalid.test');
+        $company->verification_status = 'verified';
+        $company->verification_request_status = 'approved';
+        $company->verified_at = now();
+        $company->save();
+
+        $jobA = $this->createJobForCompany($company, $lookups, 'approved', 'active', 'Job A Kept Hidden');
+        $admin = $this->createAdminUser();
+        Sanctum::actingAs($admin);
+
+        // Thu hồi xác minh -> ẩn Job A
+        $this->patchJson("/api/v1/admin/companies/{$company->id}/verification", [
+            'action'           => 'reject',
+            'note'             => 'Tạm thu hồi',
+            'hide_active_jobs' => true,
+        ])->assertStatus(200);
+
+        // Duyệt lại với restore_hidden_jobs = false -> Job A vẫn hidden
+        $res = $this->patchJson("/api/v1/admin/companies/{$company->id}/verification", [
+            'action'              => 'approve',
+            'note'                => 'Duyệt lại nhưng chưa mở tin',
+            'restore_hidden_jobs' => false,
+        ]);
+
+        $res->assertStatus(200)
+            ->assertJsonPath('data.verification_status', 'verified')
+            ->assertJsonPath('data.restored_jobs_count', 0);
+
+        $this->assertEquals('hidden', $jobA->fresh()->publication_status);
+    }
 }

@@ -23,6 +23,7 @@ class VerifyCompanyRequest extends FormRequest
                 'max:2000',
             ],
             'hide_active_jobs'    => ['nullable', 'boolean'],
+            'restore_hidden_jobs' => ['nullable', 'boolean'],
         ];
     }
 

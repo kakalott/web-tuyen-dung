@@ -166,6 +166,21 @@
           </span>
         </label>
 
+        <div
+          v-if="modalTargetStatus === 'verified' && (modalCompany?.revoked_hidden_jobs_count ?? 0) > 0"
+          class="restore-box"
+        >
+          <label class="checkbox-row">
+            <input type="checkbox" v-model="modalRestoreHiddenJobs" />
+            <span>
+              Tự động hiển thị lại <strong>{{ modalCompany.revoked_hidden_jobs_count }}</strong> tin tuyển dụng đã duyệt còn hiệu lực bị tạm ẩn khi thu hồi xác minh
+            </span>
+          </label>
+          <p class="restore-hint">
+            Các tin bị ẩn riêng lẻ do vi phạm nội dung hoặc đã quá hạn nộp hồ sơ sẽ không bị mở lại.
+          </p>
+        </div>
+
         <div v-if="modalError" class="modal-error">{{ modalError }}</div>
 
         <div class="modal-actions">
@@ -207,6 +222,7 @@ const modalCompany = ref(null);
 const modalTargetStatus = ref('verified');
 const modalNote = ref('');
 const modalHideActiveJobs = ref(true);
+const modalRestoreHiddenJobs = ref(true);
 const modalError = ref('');
 const submitting = ref(false);
 
@@ -242,6 +258,7 @@ const openQuickModal = (company, targetStatus) => {
   modalTargetStatus.value = targetStatus;
   modalNote.value = targetStatus === 'verified' ? 'Hồ sơ doanh nghiệp hợp lệ.' : '';
   modalHideActiveJobs.value = true;
+  modalRestoreHiddenJobs.value = true;
   modalError.value = '';
   modalOpen.value = true;
 };
@@ -263,14 +280,19 @@ const submitQuickVerify = async () => {
   modalError.value = '';
   try {
     const res = await adminApi.verifyCompany(modalCompany.value.id, {
+      action: modalTargetStatus.value === 'verified' ? 'approve' : 'reject',
       verification_status: modalTargetStatus.value,
       note: modalNote.value.trim() || null,
       hide_active_jobs: modalTargetStatus.value === 'unverified' ? modalHideActiveJobs.value : false,
+      restore_hidden_jobs: modalTargetStatus.value === 'verified' ? modalRestoreHiddenJobs.value : false,
     });
     const hiddenAffected = res.data?.hidden_jobs_affected ?? 0;
+    const restoredCount = res.data?.restored_jobs_count ?? 0;
     actionSuccess.value =
       modalTargetStatus.value === 'verified'
-        ? `Đã xác minh doanh nghiệp "${modalCompany.value.company_name}".`
+        ? restoredCount > 0
+          ? `Đã phê duyệt xác minh doanh nghiệp "${modalCompany.value.company_name}" và tự động hiển thị lại ${restoredCount} tin tuyển dụng còn hiệu lực.`
+          : `Đã xác minh doanh nghiệp "${modalCompany.value.company_name}".`
         : `Đã thu hồi xác minh "${modalCompany.value.company_name}"${hiddenAffected > 0 ? ` và tạm ẩn ${hiddenAffected} tin đang hoạt động` : ''}.`;
     modalOpen.value = false;
     await loadCompanies();
@@ -674,6 +696,23 @@ onMounted(loadCompanies);
   font-size: 0.85rem;
   color: #334155;
   cursor: pointer;
+}
+
+.restore-box {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 0.375rem;
+  padding: 0.65rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.restore-hint {
+  margin: 0;
+  font-size: 0.75rem;
+  color: #166534;
+  padding-left: 1.35rem;
 }
 
 .modal-error {

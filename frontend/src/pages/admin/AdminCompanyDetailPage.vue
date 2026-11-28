@@ -189,9 +189,14 @@ const loadCompany = async () => {
 const handleVerify = async (payload) => {
   submitting.value = true;
   try {
-    await adminApi.verifyCompany(companyId, payload);
-    alert('Đã cập nhật trạng thái xác minh doanh nghiệp thành công!');
-    router.push('/admin/companies');
+    const res = await adminApi.verifyCompany(companyId, payload);
+    const restoredCount = res.data?.restored_jobs_count ?? 0;
+    if (restoredCount > 0) {
+      alert(`Đã phê duyệt xác minh doanh nghiệp và tự động hiển thị lại ${restoredCount} tin tuyển dụng còn hiệu lực.`);
+    } else {
+      alert('Đã cập nhật trạng thái xác minh doanh nghiệp thành công!');
+    }
+    await loadCompany();
   } catch (err) {
     alert(err.message || 'Cập nhật xác minh thất bại.');
   } finally {

@@ -21,6 +21,7 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class AdminService
 {
+    public const REVOKED_HIDDEN_PREFIX = 'Doanh nghiệp bị thu hồi xác minh:';
     /**
      * Danh sách doanh nghiệp tổng hợp theo tab (unverified | verified | all) kèm Risk Metrics.
      */
@@ -46,6 +47,13 @@ class AdminService
                     ->where('review_status', 'rejected'),
                 'jobs as pending_jobs_count' => fn ($q) => $q
                     ->where('review_status', 'pending'),
+                'jobs as revoked_hidden_jobs_count' => fn ($q) => $q
+                    ->where('review_status', 'approved')
+                    ->where('publication_status', 'hidden')
+                    ->where('hidden_reason', 'like', self::REVOKED_HIDDEN_PREFIX . '%')
+                    ->where(function ($sub) {
+                        $sub->whereNull('expires_at')->orWhere('expires_at', '>', now());
+                    }),
             ]);
 
         if (in_array($status, ['unverified', 'verified'], true)) {
@@ -123,6 +131,13 @@ class AdminService
                     ->where('review_status', 'rejected'),
                 'jobs as pending_jobs_count' => fn ($q) => $q
                     ->where('review_status', 'pending'),
+                'jobs as revoked_hidden_jobs_count' => fn ($q) => $q
+                    ->where('review_status', 'approved')
+                    ->where('publication_status', 'hidden')
+                    ->where('hidden_reason', 'like', self::REVOKED_HIDDEN_PREFIX . '%')
+                    ->where(function ($sub) {
+                        $sub->whereNull('expires_at')->orWhere('expires_at', '>', now());
+                    }),
             ])
             ->find($companyId);
 
@@ -231,7 +246,7 @@ class AdminService
                     ->lockForUpdate()
                     ->get();
 
-                $reasonText = 'Doanh nghiệp bị thu hồi xác minh: ' . ($note ?? 'Vi phạm chính sách');
+                $reasonText = self::REVOKED_HIDDEN_PREFIX . ' ' . trim((string) ($note ?? 'Vi phạm chính sách'));
                 foreach ($activeJobs as $activeJob) {
                     $activeJob->publication_status            = 'hidden';
                     $activeJob->hidden_reason                 = $reasonText;
@@ -239,6 +254,30 @@ class AdminService
                     $activeJob->pending_revision_submitted_at = null;
                     $activeJob->save();
                     $hiddenCount++;
+                }
+            }
+
+            $restoredJobsCount = 0;
+            $shouldRestoreHidden = (bool) ($dto['restore_hidden_jobs'] ?? true);
+
+            if ($previousStatus === 'unverified' && $status === 'verified' && $shouldRestoreHidden) {
+                $jobsToRestore = Job::query()
+                    ->where('company_id', $company->id)
+                    ->where('review_status', 'approved')
+                    ->where('publication_status', 'hidden')
+                    ->where('hidden_reason', 'like', self::REVOKED_HIDDEN_PREFIX . '%')
+                    ->where(function ($query) {
+                        $query->whereNull('expires_at')
+                            ->orWhere('expires_at', '>', now());
+                    })
+                    ->lockForUpdate()
+                    ->get();
+
+                foreach ($jobsToRestore as $job) {
+                    $job->publication_status = 'active';
+                    $job->hidden_reason      = null;
+                    $job->save();
+                    $restoredJobsCount++;
                 }
             }
 
@@ -250,23 +289,33 @@ class AdminService
                     default              => 'rejected',
                 };
 
+            $historyNote = $note;
+            if ($restoredJobsCount > 0) {
+                $restoreSuffix = "Tự động khôi phục {$restoredJobsCount} tin tuyển dụng còn hiệu lực.";
+                $historyNote = $historyNote ? "{$historyNote} ({$restoreSuffix})" : $restoreSuffix;
+            }
+
             CompanyVerificationHistory::create([
                 'company_id'  => $company->id,
                 'actor_id'    => $admin->id,
                 'action'      => $historyAction,
                 'from_status' => $previousReqStatus,
                 'to_status'   => $newReqStatus,
-                'note'        => $note,
+                'note'        => $historyNote,
                 'created_at'  => now(),
             ]);
 
             $affectedApplicationsCount = 0;
 
             if ($status === 'verified') {
+                $verifiedContent = $restoredJobsCount > 0
+                    ? "Hồ sơ doanh nghiệp {$company->company_name} đã được xác minh lại. Hệ thống đã tự động hiển thị lại {$restoredJobsCount} tin tuyển dụng còn hiệu lực trước đó."
+                    : "Hồ sơ doanh nghiệp \"{$company->company_name}\" đã được quản trị viên xác minh thành công.";
+
                 Notification::create([
                     'user_id'      => $company->user_id,
                     'event_type'   => 'company.verified',
-                    'content'      => "Hồ sơ doanh nghiệp \"{$company->company_name}\" đã được quản trị viên xác minh thành công.",
+                    'content'      => $verifiedContent,
                     'related_type' => 'company',
                     'related_id'   => $company->id,
                     'created_at'   => now(),
@@ -331,6 +380,7 @@ class AdminService
                 'verificationHistories' => fn ($q) => $q->with('actor:id,name')->orderByDesc('created_at')->orderByDesc('id'),
             ]);
             $freshCompany->setAttribute('hidden_jobs_affected', $hiddenCount);
+            $freshCompany->setAttribute('restored_jobs_count', $restoredJobsCount);
             $freshCompany->setAttribute('affected_applications_count', $affectedApplicationsCount);
 
             return $freshCompany;
