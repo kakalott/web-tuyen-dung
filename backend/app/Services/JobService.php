@@ -15,6 +15,9 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class JobService
 {
+    public function __construct(
+        private JobSkillExtractorService $jobSkillExtractor
+    ) {}
     /**
      * Scope cứng cho mọi truy vấn tin tuyển dụng công khai (BR-JOB-02, BR-JOB-06).
      */
@@ -164,11 +167,21 @@ class JobService
             $job->publication_status = 'not_public';
             $job->save();
 
-            $this->syncJobSkills(
-                $job->id,
-                $dto['required_skill_ids'] ?? [],
-                $dto['preferred_skill_ids'] ?? []
-            );
+            $hasExplicitSkills = !empty($dto['required_skill_ids']) || !empty($dto['preferred_skill_ids']);
+            if ($hasExplicitSkills) {
+                $requiredIds  = $dto['required_skill_ids'] ?? [];
+                $preferredIds = $dto['preferred_skill_ids'] ?? [];
+            } else {
+                $extracted = $this->jobSkillExtractor->extract(
+                    $job->title,
+                    $job->description,
+                    $job->requirements_text
+                );
+                $requiredIds  = $extracted['required_skill_ids'];
+                $preferredIds = $extracted['preferred_skill_ids'];
+            }
+
+            $this->syncJobSkills($job->id, $requiredIds, $preferredIds);
 
             return $job->load([
                 'company:id,company_name,verification_status',
@@ -215,20 +228,6 @@ class JobService
                 ->values()
                 ->all();
 
-            $newRequiredIds = collect($dto['required_skill_ids'] ?? [])
-                ->map(fn ($id) => (int) $id)
-                ->unique()
-                ->sort()
-                ->values()
-                ->all();
-
-            $newPreferredIds = collect($dto['preferred_skill_ids'] ?? [])
-                ->map(fn ($id) => (int) $id)
-                ->unique()
-                ->sort()
-                ->values()
-                ->all();
-
             $newTitle        = trim($dto['title']);
             $newDescription  = trim($dto['description']);
             $newRequirements = trim($dto['requirements_text']);
@@ -237,6 +236,34 @@ class JobService
             $newWorkModeId   = (int) $dto['work_mode_id'];
             $newSeniorityId  = (int) $dto['seniority_level_id'];
             $newExpiresAt    = !empty($dto['expires_at']) ? Carbon::parse($dto['expires_at']) : null;
+
+            $hasExplicitSkills = !empty($dto['required_skill_ids']) || !empty($dto['preferred_skill_ids']);
+            if ($hasExplicitSkills) {
+                $rawRequired  = $dto['required_skill_ids'] ?? [];
+                $rawPreferred = $dto['preferred_skill_ids'] ?? [];
+            } else {
+                $extracted = $this->jobSkillExtractor->extract(
+                    $newTitle,
+                    $newDescription,
+                    $newRequirements
+                );
+                $rawRequired  = $extracted['required_skill_ids'];
+                $rawPreferred = $extracted['preferred_skill_ids'];
+            }
+
+            $newRequiredIds = collect($rawRequired)
+                ->map(fn ($id) => (int) $id)
+                ->unique()
+                ->sort()
+                ->values()
+                ->all();
+
+            $newPreferredIds = collect($rawPreferred)
+                ->map(fn ($id) => (int) $id)
+                ->unique()
+                ->sort()
+                ->values()
+                ->all();
 
             $oldExpiresTimestamp = $lockedJob->expires_at?->timestamp;
             $newExpiresTimestamp = $newExpiresAt?->timestamp;

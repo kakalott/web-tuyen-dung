@@ -34,6 +34,10 @@ export const cvApi = {
     return apiClient.download(`/candidate/cvs/${cvId}/file`, `cv-${cvId}.pdf`);
   },
 
+  viewOwnBlob(cvId) {
+    return apiClient.downloadBlob(`/candidate/cvs/${cvId}/file`);
+  },
+
   downloadCv(cvId) {
     return this.downloadOwn(cvId);
   },
@@ -60,5 +64,10 @@ export const cvApi = {
   // API-CV-07: Thử trích xuất lại
   retryExtraction(cvId) {
     return apiClient.request('POST', `/candidate/cvs/${cvId}/retry-extraction`);
+  },
+
+  // Xóa mềm CV (Soft Delete)
+  deleteCv(cvId) {
+    return apiClient.request('DELETE', `/candidate/cvs/${cvId}`);
   },
 };

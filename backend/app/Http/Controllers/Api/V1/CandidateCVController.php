@@ -17,6 +17,7 @@ class CandidateCVController extends Controller
     public function index(Request $request)
     {
         $cvs = CandidateCV::where('candidate_profile_id', $request->user()->candidateProfile->id)
+            ->whereNull('deleted_at')
             ->with(['latestExtraction.skills'])
             ->latest('uploaded_at')
             ->paginate();
@@ -46,5 +47,20 @@ class CandidateCVController extends Controller
         Gate::authorize('view', $cv);
         
         return $this->cvService->downloadOwn($request->user(), $cvId);
+    }
+
+    public function destroy(Request $request, int $cvId)
+    {
+        $cv = CandidateCV::whereNull('deleted_at')->findOrFail($cvId);
+        Gate::authorize('delete', $cv);
+
+        $this->cvService->softDelete($request->user(), $cv);
+
+        return response()->json([
+            'data' => [
+                'deleted' => true,
+                'cv_id'   => $cv->id,
+            ],
+        ]);
     }
 }

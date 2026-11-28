@@ -4,6 +4,10 @@ export const applicationApi = {
   // Candidate methods
   apply: (jobId, data) => apiClient.request('POST', `/jobs/${jobId}/applications`, data),
   getMyApplications: (params = '') => apiClient.request('GET', `/candidate/applications${params ? `?${params}` : ''}`),
+  getCandidateApplications: (params = {}) => {
+    const queryString = new URLSearchParams(params).toString();
+    return apiClient.request('GET', `/candidate/applications${queryString ? `?${queryString}` : ''}`);
+  },
   getApplication: (id) => apiClient.request('GET', `/candidate/applications/${id}`),
   withdraw: (id) => apiClient.request('POST', `/candidate/applications/${id}/withdraw`),
 

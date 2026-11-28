@@ -29,9 +29,11 @@ const statusLabel = computed(() => {
     hired: 'Đã tuyển',
     withdrawn: 'Đã rút đơn',
 
-    // Review statuses
+    // Review / Extraction statuses
     approved: 'Đã duyệt',
     rejected: 'Từ chối',
+    confirmed: 'Đã xác nhận',
+    draft: 'Chờ xác nhận',
 
     // Publication statuses
     not_public: 'Chưa công khai',
@@ -48,22 +50,28 @@ const statusLabel = computed(() => {
     completed: 'Đã hoàn tất',
     cancelled: 'Đã hủy',
     no_show: 'Vắng mặt',
+
+    // CV parse statuses
+    uploaded: 'Đã tải lên',
+    processing: 'Đang trích xuất',
+    processed: 'Đã trích xuất',
+    failed: 'Lỗi trích xuất',
   };
   return map[props.status] || props.status;
 });
 
 const badgeClass = computed(() => {
   const s = props.status;
-  if (['verified', 'approved', 'active', 'hired', 'offered', 'completed', 'passed'].includes(s)) {
+  if (['verified', 'approved', 'active', 'hired', 'offered', 'completed', 'passed', 'processed', 'confirmed'].includes(s)) {
     return 'badge-success';
   }
-  if (['rejected', 'hidden', 'no_show', 'cancelled'].includes(s)) {
+  if (['rejected', 'hidden', 'no_show', 'cancelled', 'failed'].includes(s)) {
     return 'badge-danger';
   }
-  if (['interview', 'unverified', 'reviewing'].includes(s)) {
+  if (['interview', 'unverified', 'reviewing', 'processing', 'draft'].includes(s)) {
     return 'badge-warning';
   }
-  if (['pending', 'scheduled'].includes(s)) {
+  if (['pending', 'scheduled', 'uploaded'].includes(s)) {
     return 'badge-info';
   }
   return 'badge-muted';

@@ -268,4 +268,100 @@ class CVTest extends TestCase
             'confirmed_skill_ids' => [],
         ])->assertStatus(403);
     }
+
+    /**
+     * TC-CV-06: Soft-delete CV -> biến mất khỏi danh sách GET /candidate/cvs, giữ nguyên DB & file PDF
+     */
+    public function test_candidate_can_soft_delete_own_cv(): void
+    {
+        Storage::fake('private_cvs');
+        [$user, $profile] = $this->createCandidate('cand_del@invalid.test');
+
+        $storageKey = 'soft-delete-uuid.pdf';
+        Storage::disk('private_cvs')->put($storageKey, '%PDF-1.4 snapshot binary');
+
+        $cv = new CandidateCV();
+        $cv->candidate_profile_id = $profile->id;
+        $cv->original_filename    = 'cv-to-delete.pdf';
+        $cv->storage_key          = $storageKey;
+        $cv->mime_type            = 'application/pdf';
+        $cv->file_size            = 1024;
+        $cv->sha256               = str_repeat('c', 64);
+        $cv->parse_status         = 'processed';
+        $cv->uploaded_at          = now();
+        $cv->save();
+
+        Sanctum::actingAs($user);
+
+        $this->deleteJson("/api/v1/candidate/cvs/{$cv->id}")
+            ->assertStatus(200)
+            ->assertJsonPath('data.deleted', true)
+            ->assertJsonPath('data.cv_id', $cv->id);
+
+        // Không còn trong danh sách GET /api/v1/candidate/cvs
+        $listRes = $this->getJson('/api/v1/candidate/cvs');
+        $listRes->assertStatus(200);
+        $ids = collect($listRes->json('data'))->pluck('id')->all();
+        $this->assertNotContains($cv->id, $ids);
+
+        // Bản ghi DB vẫn tồn tại với deleted_at != null và file PDF vẫn còn trong private_cvs
+        $freshCv = CandidateCV::find($cv->id);
+        $this->assertNotNull($freshCv);
+        $this->assertNotNull($freshCv->deleted_at);
+        Storage::disk('private_cvs')->assertExists($storageKey);
+    }
+
+    /**
+     * TC-CV-07: Candidate khác không thể xóa CV của ứng viên khác -> 403
+     */
+    public function test_candidate_cannot_delete_other_candidate_cv(): void
+    {
+        [$candA, $profileA] = $this->createCandidate('owner@invalid.test');
+        [$candB]            = $this->createCandidate('intruder@invalid.test');
+
+        $cvA = new CandidateCV();
+        $cvA->candidate_profile_id = $profileA->id;
+        $cvA->original_filename    = 'owner-cv.pdf';
+        $cvA->storage_key          = 'owner-uuid.pdf';
+        $cvA->mime_type            = 'application/pdf';
+        $cvA->file_size            = 512;
+        $cvA->sha256               = str_repeat('d', 64);
+        $cvA->parse_status         = 'processed';
+        $cvA->uploaded_at          = now();
+        $cvA->save();
+
+        Sanctum::actingAs($candB);
+        $this->deleteJson("/api/v1/candidate/cvs/{$cvA->id}")
+            ->assertStatus(403);
+
+        $this->assertNull(CandidateCV::find($cvA->id)->deleted_at);
+    }
+
+    /**
+     * TC-CV-08: Danh sách CV ẩn storage_key và trả đủ parse_status
+     */
+    public function test_cv_list_hides_storage_key_and_includes_parse_status(): void
+    {
+        [$user, $profile] = $this->createCandidate('list_check@invalid.test');
+
+        $cv = new CandidateCV();
+        $cv->candidate_profile_id = $profile->id;
+        $cv->original_filename    = 'check-list.pdf';
+        $cv->storage_key          = 'hidden-storage-key.pdf';
+        $cv->mime_type            = 'application/pdf';
+        $cv->file_size            = 512;
+        $cv->sha256               = str_repeat('e', 64);
+        $cv->parse_status         = 'processed';
+        $cv->uploaded_at          = now();
+        $cv->save();
+
+        Sanctum::actingAs($user);
+        $res = $this->getJson('/api/v1/candidate/cvs');
+
+        $res->assertStatus(200)
+            ->assertJsonMissing(['storage_key'])
+            ->assertJsonPath('data.0.id', $cv->id)
+            ->assertJsonPath('data.0.original_filename', 'check-list.pdf')
+            ->assertJsonPath('data.0.parse_status', 'processed');
+    }
 }

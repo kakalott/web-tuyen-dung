@@ -3,7 +3,6 @@
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 class ConfirmCVExtractionRequest extends FormRequest
 {
@@ -15,28 +14,17 @@ class ConfirmCVExtractionRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'confirmed_text'         => ['required', 'string'],
-            'confirmed_skill_ids'    => ['present', 'array'],
-            'confirmed_skill_ids.*'  => [
-                'integer',
-                'distinct',
-                Rule::exists('skills', 'id')->where('is_active', 1),
-            ],
-            'rejected_skill_ids'     => ['nullable', 'array'],
-            'rejected_skill_ids.*'   => ['integer', 'distinct'],
+            'skills'   => ['present', 'array', 'max:50'],
+            'skills.*' => ['required', 'string', 'min:1', 'max:80'],
         ];
     }
 
-    public function withValidator($validator)
+    public function messages(): array
     {
-        $validator->after(function ($validator) {
-            $confirmed = $this->input('confirmed_skill_ids', []);
-            $rejected = $this->input('rejected_skill_ids', []);
-            
-            // Đảm bảo tập kỹ năng xác nhận và từ chối không giao nhau (disjoint)
-            if (!empty(array_intersect($confirmed, $rejected))) {
-                $validator->errors()->add('rejected_skill_ids', 'Kỹ năng từ chối không được trùng với kỹ năng đã xác nhận.');
-            }
-        });
+        return [
+            'skills.array' => 'Danh sách kỹ năng không hợp lệ.',
+            'skills.max'   => 'Chỉ được nhập tối đa 50 kỹ năng cho mỗi CV.',
+            'skills.*.max' => 'Mỗi tên kỹ năng không được vượt quá 80 ký tự.',
+        ];
     }
 }

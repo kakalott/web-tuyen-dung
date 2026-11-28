@@ -78,6 +78,7 @@ Route::prefix('v1')->group(function () {
                     Route::get('/', [\App\Http\Controllers\Api\V1\CandidateCVController::class, 'index']);
                     Route::post('/', [\App\Http\Controllers\Api\V1\CandidateCVController::class, 'upload']);
                     Route::get('/{cvId}', [\App\Http\Controllers\Api\V1\CandidateCVController::class, 'show'])->whereNumber('cvId');
+                    Route::delete('/{cvId}', [\App\Http\Controllers\Api\V1\CandidateCVController::class, 'destroy'])->whereNumber('cvId');
                     Route::get('/{cvId}/file', [\App\Http\Controllers\Api\V1\CandidateCVController::class, 'downloadOwn'])->whereNumber('cvId');
                     
                     Route::get('/{cvId}/extraction', [\App\Http\Controllers\Api\V1\CVExtractionController::class, 'show'])->whereNumber('cvId');
@@ -87,6 +88,11 @@ Route::prefix('v1')->group(function () {
 
                 // API-AI-01: Gợi ý việc làm theo CV đã confirmed
                 Route::get('/recommendations', [RecommendationController::class, 'recommend']);
+
+                // Đánh giá CV phù hợp nhất trên danh sách & chi tiết việc làm (P-PUB-01, P-PUB-02)
+                Route::post('/jobs/best-matches', [RecommendationController::class, 'bestMatchesForJobs']);
+                Route::get('/jobs/{jobId}/best-match', [RecommendationController::class, 'bestMatchForJob'])
+                    ->whereNumber('jobId');
 
                 // API-APP-02..04: Danh sách, chi tiết và rút đơn ứng tuyển
                 Route::prefix('applications')->group(function () {

@@ -31,24 +31,12 @@
         <div v-if="confirmError" class="error-banner">{{ confirmError }}</div>
 
         <div class="form-group">
-          <label class="form-label">Văn bản trích xuất (có thể chỉnh sửa lỗi nhận diện):</label>
-          <textarea
-            v-model="formData.confirmed_text"
-            rows="12"
-            class="text-area"
-            placeholder="Nội dung trích xuất từ CV..."
-          ></textarea>
+          <label class="form-label">Nội dung CV trích xuất từ PDF (chỉ đọc):</label>
+          <pre class="text-preview">{{ extraction.extracted_text || 'Không có nội dung văn bản.' }}</pre>
         </div>
 
         <div class="form-group">
-          <label class="form-label">Kỹ năng AI nhận diện:</label>
-          <div class="skill-tags">
-            <span v-for="skill in formData.skills" :key="skill.skill_id ?? skill.id" class="skill-tag">
-              {{ skill.name }}
-              <button type="button" @click="removeSkill(skill.skill_id ?? skill.id)" class="tag-remove">&times;</button>
-            </span>
-          </div>
-          <p v-if="!formData.skills.length" class="empty-hint">Không có kỹ năng nào được nhận diện tự động.</p>
+          <UnifiedSkillTagInput v-model="skills" />
         </div>
 
         <button type="submit" class="btn-confirm" :disabled="submitting">
@@ -67,6 +55,7 @@
 import { ref, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { cvApi } from '@/services/cvApi';
+import UnifiedSkillTagInput from '@/components/candidate/UnifiedSkillTagInput.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -78,8 +67,7 @@ const error = ref('');
 const submitting = ref(false);
 const retrying = ref(false);
 const confirmError = ref('');
-const formData = ref({ confirmed_text: '', skills: [] });
-const rejectedSkillIds = ref([]);
+const skills = ref([]);
 
 const loadExtraction = async () => {
   loading.value = true;
@@ -87,9 +75,7 @@ const loadExtraction = async () => {
   try {
     const res = await cvApi.getExtraction(cvId);
     extraction.value = res.data;
-    formData.value.confirmed_text = res.data.confirmed_text || res.data.extracted_text || '';
-    formData.value.skills = res.data.skills || [];
-    rejectedSkillIds.value = [];
+    skills.value = res.data.unified_skills || (res.data.skills || []).map((s) => s.name);
   } catch (err) {
     error.value = err.message || 'Không thể tải kết quả trích xuất.';
   } finally {
@@ -100,29 +86,12 @@ const loadExtraction = async () => {
 onMounted(loadExtraction);
 
 const handleConfirm = async () => {
-  if (!formData.value.confirmed_text || !formData.value.confirmed_text.trim()) {
-    confirmError.value = 'Nội dung trích xuất không được để trống.';
-    return;
-  }
-
   submitting.value = true;
   confirmError.value = '';
   try {
-    const confirmedIds = formData.value.skills
-      .map((s) => Number(s.skill_id ?? s.id))
-      .filter((id) => !isNaN(id) && id > 0);
-
-    const finalRejectedIds = rejectedSkillIds.value
-      .map((id) => Number(id))
-      .filter((id) => !isNaN(id) && id > 0 && !confirmedIds.includes(id));
-
-    const payload = {
-      confirmed_text: formData.value.confirmed_text.trim(),
-      confirmed_skill_ids: confirmedIds,
-      rejected_skill_ids: finalRejectedIds,
-    };
-
-    await cvApi.confirmExtraction(cvId, payload);
+    await cvApi.confirmExtraction(cvId, {
+      skills: skills.value,
+    });
     router.push('/candidate/cvs');
   } catch (err) {
     confirmError.value = err.message || 'Xác nhận thất bại.';
@@ -140,16 +109,6 @@ const handleRetry = async () => {
     alert(err.message || 'Thử lại thất bại.');
   } finally {
     retrying.value = false;
-  }
-};
-
-const removeSkill = (skillId) => {
-  const targetId = Number(skillId);
-  formData.value.skills = formData.value.skills.filter(
-    (s) => Number(s.skill_id ?? s.id) !== targetId
-  );
-  if (!rejectedSkillIds.value.includes(targetId)) {
-    rejectedSkillIds.value.push(targetId);
   }
 };
 </script>

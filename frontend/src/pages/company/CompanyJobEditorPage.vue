@@ -96,30 +96,10 @@
             placeholder="Yêu cầu về kinh nghiệm, kỹ năng, thái độ..."
           ></textarea>
           <span v-if="formErrors.requirements_text" class="field-error">{{ formErrors.requirements_text }}</span>
+          <p class="ai-skill-note">
+            AI sẽ tự động phân tích và trích xuất các từ khóa kỹ năng từ Tiêu đề, Mô tả và Yêu cầu ứng viên để tính điểm phù hợp.
+          </p>
         </div>
-      </div>
-
-      <!-- Kỹ năng -->
-      <div class="card">
-        <h3 class="card-title">3. Kỹ năng yêu cầu & ưu tiên</h3>
-        <p class="section-hint">AI Matching sẽ sử dụng các kỹ năng này để chấm điểm phù hợp của ứng viên.</p>
-
-        <div class="skills-grid">
-          <div class="skill-column">
-            <label class="skill-label required-label">Kỹ năng BẮT BUỘC (Required)</label>
-            <SkillSelector v-model:selected="form.required_skill_ids" />
-          </div>
-
-          <div class="skill-column">
-            <label class="skill-label preferred-label">Kỹ năng ƯU TIÊN (Preferred)</label>
-            <SkillSelector v-model:selected="form.preferred_skill_ids" />
-          </div>
-        </div>
-
-        <!-- Validate trùng lặp kỹ năng (Quy tắc TC-JOB-02) -->
-        <p v-if="skillOverlapError" class="overlap-error">
-          ⚠️ Kỹ năng ưu tiên không được trùng với kỹ năng bắt buộc.
-        </p>
       </div>
 
       <!-- Submit button -->
@@ -128,7 +108,7 @@
         <button
           type="submit"
           class="btn-primary"
-          :disabled="submitting || skillOverlapError"
+          :disabled="submitting"
         >
           {{ submitting ? 'Đang lưu tin...' : isEditMode ? 'Lưu thay đổi' : 'Đăng tin tuyển dụng' }}
         </button>
@@ -157,7 +137,6 @@ import { useRoute, useRouter } from 'vue-router';
 import { jobApi } from '@/services/jobApi';
 import { apiClient } from '@/services/apiClient';
 import { useFormErrors } from '@/composables/useFormErrors';
-import SkillSelector from '@/components/common/SkillSelector.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -186,15 +165,6 @@ const form = ref({
   work_mode_id: null,
   seniority_level_id: null,
   expires_at: '',
-  required_skill_ids: [],
-  preferred_skill_ids: [],
-});
-
-// Validate trùng lặp kỹ năng (Quy tắc TC-JOB-02)
-const skillOverlapError = computed(() => {
-  return form.value.required_skill_ids.some((id) =>
-    form.value.preferred_skill_ids.includes(id)
-  );
 });
 
 onMounted(async () => {
@@ -214,17 +184,6 @@ onMounted(async () => {
       const j = res.data?.job || res.data;
       originalStatus.value = j.review_status;
 
-      // Map skills sang 2 mảng ID
-      const reqIds = [];
-      const prefIds = [];
-      (j.skills || []).forEach((s) => {
-        if (s.pivot?.requirement_type === 'required') {
-          reqIds.push(s.id);
-        } else {
-          prefIds.push(s.id);
-        }
-      });
-
       form.value = {
         title: j.title || '',
         description: j.description || '',
@@ -234,8 +193,6 @@ onMounted(async () => {
         work_mode_id: j.work_mode_id || null,
         seniority_level_id: j.seniority_level_id || null,
         expires_at: j.expires_at ? j.expires_at.substring(0, 10) : '',
-        required_skill_ids: reqIds,
-        preferred_skill_ids: prefIds,
       };
     } catch (err) {
       pageError.value = err.message || 'Không thể tải tin tuyển dụng.';
@@ -259,11 +216,7 @@ const submitJobForm = async () => {
   clearErrors();
   submitting.value = true;
   try {
-    const payload = {
-      ...form.value,
-      required_skill_ids: form.value.required_skill_ids,
-      preferred_skill_ids: form.value.preferred_skill_ids,
-    };
+    const payload = { ...form.value };
     if (!payload.expires_at) delete payload.expires_at;
 
     if (isEditMode.value) {
@@ -332,6 +285,13 @@ const submitJobForm = async () => {
   font-size: 0.8125rem;
   color: #64748b;
   margin-bottom: 1rem;
+}
+
+.ai-skill-note {
+  margin: 0.35rem 0 0;
+  font-size: 0.8125rem;
+  color: #64748b;
+  font-style: italic;
 }
 
 .editor-form {

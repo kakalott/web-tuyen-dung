@@ -52,8 +52,7 @@ cd ai-service
   ```
 * **Windows (Command Prompt - CMD):**
   ```cmd
-  cd ai-service
-  venv\Scripts\activate.bat
+zpts\activate.bat
   uvicorn app.main:app --host 127.0.0.1 --port 8001 --reload
   ```
 * **Linux / macOS:**

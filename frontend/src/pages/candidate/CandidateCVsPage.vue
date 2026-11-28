@@ -1,265 +1,714 @@
 <template>
   <div class="cvs-page">
-    <h1 class="page-title">Quản lý CV</h1>
-
-    <!-- Upload Section -->
-    <section class="card upload-section">
-      <h3 class="card-title">Tải lên CV mới</h3>
-      <div v-if="uploadError" class="error-banner">{{ uploadError }}</div>
-      <div class="upload-row">
-        <input
-          ref="fileInput"
-          type="file"
-          accept=".pdf"
-          @change="handleFileSelect"
-          class="file-input"
-        />
-        <button
-          @click="handleUpload"
-          :disabled="!selectedFile || uploading"
-          class="btn-primary"
-        >
-          {{ uploading ? 'Đang tải lên...' : 'Upload CV (PDF)' }}
-        </button>
-      </div>
-      <p class="hint">Chỉ chấp nhận file PDF, tối đa 5MB.</p>
-    </section>
-
-    <!-- CV List -->
-    <div v-if="loading" class="state-panel loading">Đang tải danh sách CV...</div>
-    <div v-else-if="error" class="state-panel error">{{ error }}</div>
-    <div v-else-if="!cvs.length" class="state-panel empty">
-      Bạn chưa tải lên CV nào. Hãy upload CV đầu tiên để bắt đầu.
+    <div class="page-header">
+      <h1 class="page-title">Quản lý CV</h1>
+      <p class="page-subtitle">
+        Quản lý các bản CV đã trích xuất thành công và theo dõi lịch sử nộp CV ứng tuyển.
+      </p>
     </div>
 
-    <div v-else class="cv-list">
-      <div v-for="cv in cvs" :key="cv.id" class="cv-card">
-        <div class="cv-main">
-          <div class="cv-info">
-            <div class="cv-title-row">
-              <strong class="cv-name">{{ cv.original_filename }}</strong>
-              <span class="badge" :class="badgeClass(cv.parse_status)">
-                {{ statusLabel(cv.parse_status) }}
-              </span>
-              <span
-                v-if="cv.review_status === 'confirmed'"
-                class="badge badge-confirmed"
-              >
-                ✓ Đã xác nhận kỹ năng
-              </span>
-              <span
-                v-else-if="cv.parse_status === 'processed'"
-                class="badge badge-warning"
-              >
-                Chờ xác nhận
-              </span>
-            </div>
-            <div class="cv-meta">
-              <span class="text-muted text-sm">Tải lên: {{ formatDate(cv.uploaded_at) }}</span>
-            </div>
-          </div>
+    <ErrorBanner v-if="error" :message="error" />
 
-          <!-- Danh sách kỹ năng trích xuất được -->
-          <div v-if="cv.skills && cv.skills.length" class="cv-skills">
-            <span class="skills-label">Kỹ năng:</span>
-            <div class="skills-wrap">
-              <span
-                v-for="skill in cv.skills"
-                :key="skill.id"
-                class="skill-chip"
-                :class="{ 'chip-confirmed': skill.review_status === 'confirmed' }"
-              >
-                {{ skill.name }}
-              </span>
-            </div>
-          </div>
-        </div>
+    <div v-if="loading" class="state-panel loading">
+      Đang tải dữ liệu quản lý CV...
+    </div>
 
-        <div class="cv-actions">
+    <template v-else>
+      <!-- TẦNG 1 (PHÍA TRÊN): KHU VỰC "CV CỦA TÔI" -->
+      <section class="tier-section">
+        <div class="section-header">
+          <div>
+            <h2 class="section-title">CV của tôi</h2>
+            <p class="section-desc">Chỉ hiển thị các bản CV PDF đã trích xuất thành công.</p>
+          </div>
           <button
-            @click="handleDownload(cv.id)"
-            class="btn-outline-sm"
-            title="Tải file PDF gốc"
+            type="button"
+            @click="showUploadModal = true"
+            class="btn-primary"
           >
-            Tải PDF
+            + Tải lên CV mới
           </button>
-
-          <template v-if="cv.parse_status === 'processed'">
-            <router-link
-              v-if="cv.review_status === 'confirmed'"
-              :to="`/candidate/cvs/${cv.id}/extraction`"
-              class="btn-outline-sm btn-action"
-            >
-              Xem / Sửa trích xuất
-            </router-link>
-            <router-link
-              v-else
-              :to="`/candidate/cvs/${cv.id}/extraction`"
-              class="btn-primary-sm btn-action"
-            >
-              Kiểm tra &amp; Xác nhận
-            </router-link>
-          </template>
-
-          <span v-else-if="cv.parse_status === 'processing'" class="text-muted text-sm">
-            Đang xử lý...
-          </span>
-
-          <template v-else-if="cv.parse_status === 'failed'">
-            <span class="text-danger text-sm">Trích xuất lỗi</span>
-            <button
-              @click="handleRetry(cv.id)"
-              :disabled="retryingId === cv.id"
-              class="btn-retry-sm"
-              title="Thử trích xuất lại với AI"
-            >
-              {{ retryingId === cv.id ? 'Đang xử lý...' : '🔄 Thử lại' }}
-            </button>
-          </template>
         </div>
+
+        <EmptyState
+          v-if="processedCvs.length === 0"
+          text="Bạn chưa có CV nào được trích xuất thành công. Hãy tải lên CV PDF để bắt đầu."
+        />
+
+        <div v-else class="cv-list">
+          <div
+            v-for="(cv, idx) in processedCvs"
+            :key="cv.id"
+            :class="['cv-card', { 'cv-card-latest': idx === 0 }]"
+          >
+            <div class="cv-card-top">
+              <div class="cv-title-wrap">
+                <div class="cv-name-row">
+                  <strong class="cv-filename">{{ cv.original_filename }}</strong>
+                  <span v-if="idx === 0" class="latest-pill">Mới nhất</span>
+                  <StatusBadge
+                    :status="cv.review_status === 'confirmed' ? 'confirmed' : 'draft'"
+                    domain="review"
+                  />
+                </div>
+                <span class="cv-date">Tải lên lúc: {{ formatDate(cv.uploaded_at) }}</span>
+              </div>
+            </div>
+
+            <!-- Danh sách kỹ năng -->
+            <div class="cv-skills-row">
+              <div v-if="cv.skills && cv.skills.length" class="skills-wrap">
+                <span
+                  v-for="(skill, sIdx) in cv.skills"
+                  :key="skill.id || skill.name || sIdx"
+                  class="skill-chip"
+                >
+                  {{ skill.name || skill }}
+                </span>
+              </div>
+              <p v-else class="skills-empty">
+                Chưa có kỹ năng nào. Bấm "Xem / Sửa kỹ năng" để bổ sung.
+              </p>
+            </div>
+
+            <!-- Nhóm 4 thao tác trên từng CV -->
+            <div class="cv-actions">
+              <button
+                type="button"
+                @click="handleViewPdf(cv.id)"
+                class="btn-outline"
+              >
+                Xem PDF
+              </button>
+              <router-link
+                :to="`/candidate/cvs/${cv.id}/extraction`"
+                class="btn-soft-primary"
+              >
+                Xem / Sửa kỹ năng
+              </router-link>
+              <button
+                type="button"
+                @click="showUploadModal = true"
+                class="btn-outline"
+              >
+                Tải mới
+              </button>
+              <button
+                type="button"
+                @click="promptDelete(cv)"
+                class="btn-danger-outline"
+              >
+                Xóa
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TẦNG 2 (PHÍA DƯỚI): KHU VỰC "LỊCH SỬ NỘP CV & PHỎNG VẤN" -->
+      <section class="tier-section">
+        <div class="section-header">
+          <div>
+            <h2 class="section-title">Lịch sử nộp CV &amp; Phỏng vấn</h2>
+            <p class="section-desc">Theo dõi các lần ứng tuyển và mở lại đúng bản CV đã nộp.</p>
+          </div>
+          <router-link to="/candidate/applications" class="view-all-link">
+            Xem chi tiết tất cả đơn →
+          </router-link>
+        </div>
+
+        <EmptyState
+          v-if="applications.length === 0"
+          text="Bạn chưa nộp CV vào vị trí tuyển dụng nào."
+        />
+
+        <div v-else class="app-list">
+          <div
+            v-for="app in applications"
+            :key="app.id"
+            :class="['app-card', { 'app-card-interview': app.status === 'interview' }]"
+          >
+            <div class="app-main">
+              <div class="app-top-row">
+                <router-link :to="`/jobs/${app.job_id}`" class="job-link">
+                  {{ app.job_title }}
+                </router-link>
+                <div class="app-badges">
+                  <StatusBadge :status="app.status" domain="application" />
+                </div>
+              </div>
+
+              <p class="company-name">{{ app.company_name }}</p>
+
+              <div class="app-meta">
+                <span>
+                  CV đã nộp:
+                  <button
+                    v-if="app.cv_id"
+                    type="button"
+                    @click="handleViewPdf(app.cv_id)"
+                    class="cv-link-btn"
+                  >
+                    📄 {{ app.cv_filename || `CV #${app.cv_id}` }}
+                  </button>
+                  <span v-else class="text-muted">Không rõ file CV</span>
+                </span>
+                <span>• Nộp lúc: {{ formatDate(app.applied_at) }}</span>
+              </div>
+
+              <!-- Lịch phỏng vấn gần nhất nếu có -->
+              <div v-if="app.interviews && app.interviews.length" class="interview-highlight">
+                <span class="interview-label">📅 Lịch phỏng vấn gần nhất:</span>
+                <span>{{ formatDate(app.interviews[0].scheduled_at) }}</span>
+                <span v-if="app.interviews[0].location_or_mode">
+                  — {{ app.interviews[0].location_or_mode }}
+                </span>
+                <StatusBadge :status="app.interviews[0].status" domain="interview" />
+              </div>
+            </div>
+
+            <div class="app-side">
+              <router-link to="/candidate/applications" class="btn-outline-sm">
+                Chi tiết đơn
+              </router-link>
+            </div>
+          </div>
+        </div>
+      </section>
+    </template>
+
+    <!-- Modal Upload CV PDF -->
+    <div
+      v-if="showUploadModal"
+      class="modal-overlay"
+      @click.self="showUploadModal = false"
+    >
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3 class="modal-title">Tải lên CV PDF mới</h3>
+          <button
+            type="button"
+            @click="showUploadModal = false"
+            class="modal-close"
+            aria-label="Đóng"
+          >
+            &times;
+          </button>
+        </div>
+
+        <CVUploadForm @uploaded="handleUploadSuccess" />
       </div>
     </div>
+
+    <!-- ConfirmModal Xóa CV -->
+    <ConfirmModal
+      :show="showDeleteModal"
+      title="Xác nhận xóa CV"
+      :message="`Bạn có chắc chắn muốn xóa CV &quot;${deleteTarget?.original_filename || ''}&quot;? Các đơn ứng tuyển đã nộp bằng CV này vẫn được giữ nguyên lịch sử.`"
+      confirm-text="Xóa CV"
+      :destructive="true"
+      :loading="deleting"
+      @confirm="confirmDelete"
+      @cancel="cancelDelete"
+    />
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue';
+import { ref, computed, onMounted } from 'vue';
+import { useRouter } from 'vue-router';
 import { cvApi } from '@/services/cvApi';
+import { applicationApi } from '@/services/applicationApi';
+import CVUploadForm from '@/components/candidate/CVUploadForm.vue';
+import ErrorBanner from '@/components/common/ErrorBanner.vue';
+import EmptyState from '@/components/common/EmptyState.vue';
+import StatusBadge from '@/components/common/StatusBadge.vue';
+import ConfirmModal from '@/components/common/ConfirmModal.vue';
 
+const router = useRouter();
 const cvs = ref([]);
+const applications = ref([]);
 const loading = ref(true);
 const error = ref('');
-const selectedFile = ref(null);
-const uploading = ref(false);
-const uploadError = ref('');
-const fileInput = ref(null);
-const retryingId = ref(null);
+const showUploadModal = ref(false);
 
-const loadCvs = async () => {
+const showDeleteModal = ref(false);
+const deleteTarget = ref(null);
+const deleting = ref(false);
+
+// Chỉ hiển thị các CV đã trích xuất thành công
+const processedCvs = computed(() =>
+  cvs.value.filter((cv) => cv.parse_status === 'processed')
+);
+
+const loadData = async () => {
   loading.value = true;
   error.value = '';
   try {
-    const res = await cvApi.getCvs();
-    cvs.value = res.data || [];
+    const [cvRes, appRes] = await Promise.all([
+      cvApi.getCvs(),
+      applicationApi.getCandidateApplications({ page_size: 20 }),
+    ]);
+
+    const rawCvs = cvRes?.data?.items ?? cvRes?.data?.data ?? cvRes?.data ?? [];
+    cvs.value = Array.isArray(rawCvs) ? rawCvs : [];
+
+    const rawApps = appRes?.data?.items ?? appRes?.data?.data ?? appRes?.data ?? [];
+    applications.value = Array.isArray(rawApps) ? rawApps : [];
   } catch (err) {
-    error.value = err.message || 'Không thể tải danh sách CV.';
+    error.value = err.message || 'Không thể tải dữ liệu quản lý CV.';
   } finally {
     loading.value = false;
   }
 };
 
-onMounted(loadCvs);
+const handleViewPdf = async (cvId) => {
+  try {
+    const blob = await cvApi.viewOwnBlob(cvId);
+    const url = window.URL.createObjectURL(blob);
+    window.open(url, '_blank');
+    setTimeout(() => window.URL.revokeObjectURL(url), 10000);
+  } catch {
+    error.value = 'Không thể mở tệp PDF. Vui lòng thử lại.';
+  }
+};
 
-const handleFileSelect = (e) => {
-  const file = e.target.files[0];
-  if (file && file.type === 'application/pdf' && file.size <= 5 * 1024 * 1024) {
-    selectedFile.value = file;
-    uploadError.value = '';
+const handleUploadSuccess = async (uploadedCv) => {
+  showUploadModal.value = false;
+  if (uploadedCv?.id && uploadedCv?.parse_status === 'processed') {
+    router.push(`/candidate/cvs/${uploadedCv.id}/extraction`);
   } else {
-    selectedFile.value = null;
-    uploadError.value = 'Vui lòng chọn file PDF hợp lệ (tối đa 5MB).';
+    await loadData();
   }
 };
 
-const handleUpload = async () => {
-  if (!selectedFile.value) return;
-  uploading.value = true;
-  uploadError.value = '';
+const promptDelete = (cv) => {
+  deleteTarget.value = cv;
+  showDeleteModal.value = true;
+};
+
+const cancelDelete = () => {
+  if (deleting.value) return;
+  showDeleteModal.value = false;
+  deleteTarget.value = null;
+};
+
+const confirmDelete = async () => {
+  if (!deleteTarget.value) return;
+  deleting.value = true;
   try {
-    await cvApi.upload(selectedFile.value);
-    selectedFile.value = null;
-    if (fileInput.value) fileInput.value.value = '';
-    await loadCvs();
+    await cvApi.deleteCv(deleteTarget.value.id);
+    cvs.value = cvs.value.filter((item) => item.id !== deleteTarget.value.id);
+    showDeleteModal.value = false;
+    deleteTarget.value = null;
   } catch (err) {
-    if (err.status === 502 || err.code === 'AI_SERVICE_ERROR') {
-      uploadError.value = 'Dịch vụ AI trích xuất tạm thời gián đoạn (502). Vui lòng bấm Upload để thử lại.';
-    } else {
-      uploadError.value = err.message || 'Upload thất bại.';
-    }
+    error.value = err.message || 'Không thể xóa CV. Vui lòng thử lại.';
   } finally {
-    uploading.value = false;
+    deleting.value = false;
   }
 };
 
-const handleDownload = async (cvId) => {
-  try {
-    await cvApi.downloadOwn(cvId);
-  } catch (err) {
-    alert(err.message || 'Không thể tải file CV.');
-  }
-};
+const formatDate = (iso) => (iso ? new Date(iso).toLocaleString('vi-VN') : '—');
 
-const handleRetry = async (cvId) => {
-  retryingId.value = cvId;
-  uploadError.value = '';
-  try {
-    await cvApi.retryExtraction(cvId);
-    await loadCvs();
-  } catch (err) {
-    alert(err.message || 'Thử lại trích xuất thất bại. Vui lòng kiểm tra Python AI Service đã khởi động.');
-  } finally {
-    retryingId.value = null;
-  }
-};
-
-const badgeClass = (status) => ({
-  'badge-info': status === 'uploaded' || status === 'processing',
-  'badge-success': status === 'processed',
-  'badge-danger': status === 'failed',
-});
-
-const statusLabel = (status) => {
-  const map = { uploaded: 'Đã tải lên', processing: 'Đang xử lý', processed: 'Đã trích xuất', failed: 'Lỗi' };
-  return map[status] || status;
-};
-
-const formatDate = (d) => (d ? new Date(d).toLocaleDateString('vi-VN') : '');
+onMounted(loadData);
 </script>
 
 <style scoped>
-.cvs-page { max-width: 800px; }
-.page-title { font-size: 1.5rem; font-weight: 700; color: #0f172a; margin-bottom: 1.5rem; }
-.card { background: #fff; border: 1px solid #e2e8f0; border-radius: 0.5rem; padding: 1.25rem; margin-bottom: 1.5rem; }
-.card-title { font-size: 1rem; font-weight: 600; color: #1e293b; margin-bottom: 0.75rem; }
-.upload-section { border-style: dashed; }
-.upload-row { display: flex; gap: 0.75rem; align-items: center; }
-.file-input { font-size: 0.875rem; }
-.hint { font-size: 0.75rem; color: #94a3b8; margin-top: 0.5rem; }
-.btn-primary { background: #2563eb; color: #fff; border: none; padding: 0.5rem 1rem; border-radius: 0.375rem; cursor: pointer; font-size: 0.875rem; font-weight: 500; }
-.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-outline-sm { background: transparent; border: 1px solid #cbd5e1; color: #334155; padding: 0.25rem 0.6rem; border-radius: 0.375rem; font-size: 0.8rem; cursor: pointer; display: inline-flex; align-items: center; }
-.btn-outline-sm:hover { background: #f1f5f9; }
-.btn-primary-sm { background: #2563eb; color: #fff; border: 1px solid #2563eb; padding: 0.25rem 0.65rem; border-radius: 0.375rem; font-size: 0.8rem; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; }
-.btn-primary-sm:hover { background: #1d4ed8; }
-.btn-action { text-decoration: none; }
-.btn-retry-sm { background-color: #fef2f2; border: 1px solid #fecaca; color: #dc2626; padding: 0.25rem 0.6rem; border-radius: 0.375rem; font-size: 0.8rem; font-weight: 500; cursor: pointer; transition: all 0.15s; }
-.btn-retry-sm:hover:not(:disabled) { background-color: #fee2e2; }
-.btn-retry-sm:disabled { opacity: 0.6; cursor: not-allowed; }
-.cv-list { display: flex; flex-direction: column; gap: 0.75rem; }
-.cv-card { display: flex; justify-content: space-between; align-items: flex-start; background: #fff; border: 1px solid #e2e8f0; border-radius: 0.5rem; padding: 1rem 1.25rem; gap: 1rem; }
-.cv-main { display: flex; flex-direction: column; gap: 0.5rem; flex: 1; }
-.cv-info { display: flex; flex-direction: column; gap: 0.375rem; }
-.cv-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
-.cv-name { font-size: 0.95rem; color: #0f172a; word-break: break-all; }
-.cv-meta { display: flex; gap: 0.75rem; align-items: center; }
-.cv-skills { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.125rem; }
-.skills-label { font-size: 0.75rem; color: #64748b; font-weight: 500; }
-.skills-wrap { display: flex; flex-wrap: wrap; gap: 0.35rem; }
-.skill-chip { display: inline-block; padding: 0.15rem 0.5rem; border-radius: 9999px; font-size: 0.75rem; background: #f1f5f9; color: #334155; border: 1px solid #e2e8f0; }
-.skill-chip.chip-confirmed { background: #ecfdf5; color: #065f46; border-color: #a7f3d0; font-weight: 500; }
-.cv-actions { display: flex; align-items: center; gap: 0.5rem; flex-shrink: 0; margin-top: 0.25rem; }
-.badge { padding: 0.125rem 0.5rem; border-radius: 9999px; font-size: 0.75rem; font-weight: 500; }
-.badge-info { background: #dbeafe; color: #1d4ed8; }
-.badge-success { background: #dcfce7; color: #16a34a; }
-.badge-danger { background: #fef2f2; color: #dc2626; }
-.badge-confirmed { background: #dcfce7; color: #15803d; border: 1px solid #bbf7d0; font-weight: 600; }
-.badge-warning { background: #fef3c7; color: #b45309; border: 1px solid #fde68a; }
-.text-muted { color: #64748b; }
-.text-sm { font-size: 0.8125rem; }
-.text-danger { color: #dc2626; }
-.state-panel { padding: 2rem; text-align: center; border-radius: 0.5rem; }
-.state-panel.loading { color: #2563eb; background: #eff6ff; }
-.state-panel.error { color: #b91c1c; background: #fef2f2; border: 1px solid #fecaca; }
-.state-panel.empty { color: #64748b; background: #f8fafc; border: 1px dashed #cbd5e1; }
-.error-banner { background: #fef2f2; color: #b91c1c; padding: 0.5rem 0.75rem; border-radius: 0.375rem; margin-bottom: 0.75rem; font-size: 0.875rem; border: 1px solid #fecaca; }
+.cvs-page {
+  max-width: 850px;
+}
+
+.page-header {
+  margin-bottom: 1.5rem;
+}
+
+.page-title {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0 0 0.35rem;
+}
+
+.page-subtitle {
+  margin: 0;
+  font-size: 0.875rem;
+  color: #64748b;
+}
+
+.state-panel {
+  padding: 2rem;
+  text-align: center;
+  border-radius: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.state-panel.loading {
+  color: #2563eb;
+  background: #eff6ff;
+}
+
+.tier-section {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.75rem;
+  padding: 1.5rem;
+  margin-bottom: 1.75rem;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.section-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 1rem;
+  margin-bottom: 1rem;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.section-title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.section-desc {
+  margin: 0.2rem 0 0;
+  font-size: 0.8125rem;
+  color: #64748b;
+}
+
+.btn-primary {
+  background: #2563eb;
+  color: #ffffff;
+  border: none;
+  padding: 0.55rem 1.1rem;
+  border-radius: 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.btn-primary:hover {
+  background: #1d4ed8;
+}
+
+.cv-list,
+.app-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.cv-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 0.625rem;
+  padding: 1.15rem 1.25rem;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.cv-card-latest {
+  border: 1.5px solid #93c5fd;
+  background: #f8fbff;
+}
+
+.cv-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.cv-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.cv-name-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.cv-filename {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #0f172a;
+  word-break: break-word;
+}
+
+.latest-pill {
+  padding: 0.15rem 0.55rem;
+  border-radius: 9999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.cv-date {
+  font-size: 0.8125rem;
+  color: #64748b;
+}
+
+.skills-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.skill-chip {
+  padding: 0.22rem 0.65rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  border-radius: 9999px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+
+.skills-empty {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: #94a3b8;
+  font-style: italic;
+}
+
+.cv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+  padding-top: 0.25rem;
+}
+
+.btn-soft-primary {
+  display: inline-block;
+  padding: 0.42rem 0.85rem;
+  border-radius: 0.375rem;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-decoration: none;
+  border: 1px solid #bfdbfe;
+}
+
+.btn-soft-primary:hover {
+  background: #dbeafe;
+}
+
+.btn-outline {
+  background: #ffffff;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+  padding: 0.42rem 0.85rem;
+  border-radius: 0.375rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.btn-outline:hover {
+  background: #f8fafc;
+}
+
+.btn-danger-outline {
+  background: #ffffff;
+  color: #dc2626;
+  border: 1px solid #fecaca;
+  padding: 0.42rem 0.85rem;
+  border-radius: 0.375rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.btn-danger-outline:hover {
+  background: #fef2f2;
+}
+
+.view-all-link {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #2563eb;
+  text-decoration: none;
+}
+
+.view-all-link:hover {
+  text-decoration: underline;
+}
+
+.app-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.625rem;
+  padding: 1rem 1.15rem;
+  background: #ffffff;
+}
+
+.app-card-interview {
+  border-left: 4px solid #f59e0b;
+  background: #fffbeb;
+}
+
+.app-main {
+  flex: 1;
+  min-width: 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.app-top-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.job-link {
+  font-size: 1rem;
+  font-weight: 700;
+  color: #0f172a;
+  text-decoration: none;
+}
+
+.job-link:hover {
+  color: #2563eb;
+}
+
+.company-name {
+  margin: 0;
+  font-size: 0.875rem;
+  color: #475569;
+  font-weight: 500;
+}
+
+.app-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+  font-size: 0.8125rem;
+  color: #64748b;
+}
+
+.cv-link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: #2563eb;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.cv-link-btn:hover {
+  color: #1d4ed8;
+}
+
+.interview-highlight {
+  margin-top: 0.35rem;
+  padding: 0.45rem 0.65rem;
+  background: #ffffff;
+  border: 1px solid #fde68a;
+  border-radius: 0.375rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.8125rem;
+  color: #334155;
+}
+
+.interview-label {
+  font-weight: 600;
+  color: #92400e;
+}
+
+.app-side {
+  flex-shrink: 0;
+}
+
+.btn-outline-sm {
+  display: inline-block;
+  padding: 0.35rem 0.75rem;
+  border-radius: 0.375rem;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.btn-outline-sm:hover {
+  background: #f8fafc;
+}
+
+.text-muted {
+  color: #94a3b8;
+}
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(15, 23, 42, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.modal-card {
+  background: #ffffff;
+  border-radius: 0.75rem;
+  width: 100%;
+  max-width: 480px;
+  padding: 1.5rem;
+  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.15);
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+
+.modal-title {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.modal-close {
+  background: none;
+  border: none;
+  font-size: 1.5rem;
+  line-height: 1;
+  color: #94a3b8;
+  cursor: pointer;
+  padding: 0;
+}
+
+.modal-close:hover {
+  color: #475569;
+}
 </style>

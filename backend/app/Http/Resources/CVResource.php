@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Services\CVService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -21,6 +22,19 @@ class CVResource extends JsonResource
                     'name'          => $skill->name,
                     'review_status' => $skill->pivot->review_status ?? 'suggested',
                 ])->values()->all();
+
+            $existingNames = array_map(fn ($s) => mb_strtolower($s['name'], 'UTF-8'), $skills);
+            $otherNames = app(CVService::class)->extractOtherSkillsFromText($extraction->confirmed_text);
+            foreach ($otherNames as $otherName) {
+                if (!in_array(mb_strtolower($otherName, 'UTF-8'), $existingNames, true)) {
+                    $skills[] = [
+                        'id'            => null,
+                        'skill_id'      => null,
+                        'name'          => $otherName,
+                        'review_status' => 'confirmed',
+                    ];
+                }
+            }
         }
 
         // Ẩn hoàn toàn trường storage_key và deleted_at

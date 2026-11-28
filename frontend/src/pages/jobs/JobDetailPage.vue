@@ -35,6 +35,18 @@
         </div>
       </div>
 
+      <!-- Đánh giá AI & CV phù hợp nhất (P-PUB-02) -->
+      <JobBestMatchPanel
+        :job-id="jobId"
+        :is-authenticated="authStore.isAuthenticated"
+        :role="authStore.role || ''"
+        :loading="loadingBestMatch"
+        :has-confirmed-cv="hasConfirmedCv"
+        :ai-unavailable="aiUnavailable"
+        :best-match="bestMatch"
+        :cv-scores="cvScores"
+      />
+
       <!-- Main details -->
       <div class="job-body-grid">
         <div class="left-col">
@@ -51,7 +63,7 @@
 
         <div class="right-col">
           <section class="card">
-            <h3 class="section-title">Kỹ năng yêu cầu</h3>
+            <h3 class="section-title">Kỹ năng nhận diện từ JD</h3>
             <div class="skills-block">
               <div class="skill-sub">
                 <span class="sub-label req">Bắt buộc:</span>
@@ -146,7 +158,9 @@ import { useRoute, useRouter } from 'vue-router';
 import { apiClient } from '@/services/apiClient';
 import { applicationApi } from '@/services/applicationApi';
 import { cvApi } from '@/services/cvApi';
+import { recommendationApi } from '@/services/recommendationApi';
 import { useAuthStore } from '@/stores/authStore';
+import JobBestMatchPanel from '@/components/candidate/JobBestMatchPanel.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -176,12 +190,37 @@ const formatDate = (ds) => {
   return ds ? new Date(ds).toLocaleDateString('vi-VN') : 'Không giới hạn';
 };
 
+const loadingBestMatch = ref(false);
+const hasConfirmedCv = ref(true);
+const aiUnavailable = ref(false);
+const bestMatch = ref(null);
+const cvScores = ref([]);
+
+const loadBestMatch = async () => {
+  if (!authStore.isAuthenticated || authStore.role !== 'candidate') return;
+  loadingBestMatch.value = true;
+  aiUnavailable.value = false;
+  try {
+    const res = await recommendationApi.getBestMatchForJob(jobId);
+    const data = res.data || {};
+    hasConfirmedCv.value = Boolean(data.has_confirmed_cv);
+    aiUnavailable.value = Boolean(data.ai_unavailable);
+    bestMatch.value = data.best_match || null;
+    cvScores.value = data.cv_scores || [];
+  } catch {
+    aiUnavailable.value = true;
+  } finally {
+    loadingBestMatch.value = false;
+  }
+};
+
 const loadJobDetail = async () => {
   loading.value = true;
   error.value = '';
   try {
     const res = await apiClient.request('GET', `/jobs/${jobId}`);
     job.value = res.data?.job || res.data;
+    loadBestMatch();
   } catch (err) {
     error.value = err.message || 'Không thể tải chi tiết công việc.';
   } finally {
@@ -200,7 +239,9 @@ const openApplyModal = async () => {
       // Lọc các CV processed
       confirmedCvs.value = (res.data || []).filter((c) => c.parse_status === 'processed');
       if (confirmedCvs.value.length > 0) {
-        selectedCvId.value = confirmedCvs.value[0].id;
+        const bestId = bestMatch.value?.best_cv?.id;
+        const hasBest = bestId && confirmedCvs.value.some((c) => c.id === bestId);
+        selectedCvId.value = hasBest ? bestId : confirmedCvs.value[0].id;
       }
     } catch {
       confirmedCvs.value = [];

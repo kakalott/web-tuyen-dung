@@ -83,7 +83,7 @@
           </section>
 
           <section class="card">
-            <h3 class="section-title">Kỹ năng yêu cầu</h3>
+            <h3 class="section-title">Kỹ năng nhận diện từ JD</h3>
             <div class="skills-wrap">
               <div class="skill-sub">
                 <span class="sub-label required">Bắt buộc:</span>

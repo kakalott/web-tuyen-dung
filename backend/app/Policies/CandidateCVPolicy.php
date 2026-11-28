@@ -21,4 +21,9 @@ class CandidateCVPolicy
     {
         return $this->view($user, $cv);
     }
+
+    public function delete(User $user, CandidateCV $cv): bool
+    {
+        return $this->view($user, $cv);
+    }
 }

@@ -29,6 +29,14 @@ class CVExtractionController extends Controller
             ], 404);
         }
 
+        $canonicalNames = $extraction->skills
+            ->filter(fn ($s) => $s->pivot->review_status !== 'rejected')
+            ->pluck('name')
+            ->all();
+
+        $otherNames = $this->cvService->extractOtherSkillsFromText($extraction->confirmed_text);
+        $unifiedSkills = array_values(array_unique(array_merge($canonicalNames, $otherNames)));
+
         return response()->json([
             'data' => [
                 'id' => $extraction->id,
@@ -37,8 +45,11 @@ class CVExtractionController extends Controller
                 'review_status' => $extraction->review_status,
                 'extracted_text' => $extraction->extracted_text,
                 'normalized_text' => $extraction->normalized_text,
-                'confirmed_text' => $extraction->confirmed_text,
-                'warnings' => $extraction->warnings,
+                'confirmed_text' => $this->cvService->stripOtherSkillsFromText(
+                    $extraction->confirmed_text ?? $extraction->extracted_text ?? ''
+                ),
+                'warnings' => $extraction->warnings ?? [],
+                'unified_skills' => $unifiedSkills,
                 'skills' => $extraction->skills->map(fn($s) => [
                     'skill_id' => $s->id,
                     'name' => $s->name,
@@ -60,7 +71,7 @@ class CVExtractionController extends Controller
             'data' => [
                 'extraction_id' => $extraction->id,
                 'review_status' => $extraction->review_status,
-                'confirmed_skill_ids' => $request->input('confirmed_skill_ids')
+                'skills' => $extraction->skills->pluck('name')->values()->all(),
             ]
         ]);
     }

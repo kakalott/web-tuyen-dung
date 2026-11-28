@@ -7,6 +7,7 @@ use App\Http\Requests\RecommendationRequest;
 use App\Http\Resources\MatchResultResource;
 use App\Services\MatchingService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use RuntimeException;
 
 class RecommendationController extends Controller
@@ -72,6 +73,52 @@ class RecommendationController extends Controller
                 'items'         => $items,
                 'coverage_note' => $result['coverage_note'],
                 'pagination'    => $result['pagination'],
+            ],
+        ]);
+    }
+
+    /**
+     * POST /api/v1/candidate/jobs/best-matches (P-PUB-01)
+     */
+    public function bestMatchesForJobs(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'job_ids'   => ['required', 'array', 'min:1', 'max:20'],
+            'job_ids.*' => ['required', 'integer', 'min:1'],
+        ]);
+
+        $data = $this->matchingService->getBestMatchesForJobs(
+            $request->user(),
+            $validated['job_ids']
+        );
+
+        return response()->json([
+            'data' => $data,
+        ]);
+    }
+
+    /**
+     * GET /api/v1/candidate/jobs/{jobId}/best-match (P-PUB-02)
+     */
+    public function bestMatchForJob(Request $request, int $jobId): JsonResponse
+    {
+        $result = $this->matchingService->getBestMatchForJob($request->user(), $jobId);
+
+        $bestMatchPayload = null;
+        if ($result['best_match'] !== null) {
+            $matchResource = (new MatchResultResource($result['best_match']['match_result']))->resolve($request);
+            $bestMatchPayload = array_merge($matchResource, [
+                'best_cv'     => $result['best_match']['best_cv'],
+                'suitability' => $result['best_match']['suitability'],
+            ]);
+        }
+
+        return response()->json([
+            'data' => [
+                'has_confirmed_cv' => $result['has_confirmed_cv'],
+                'ai_unavailable'   => $result['ai_unavailable'],
+                'best_match'       => $bestMatchPayload,
+                'cv_scores'        => $result['cv_scores'],
             ],
         ]);
     }

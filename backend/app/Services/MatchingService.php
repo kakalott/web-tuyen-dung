@@ -399,6 +399,244 @@ class MatchingService
         return $result->input_fingerprint !== $fp['input_fingerprint'];
     }
 
+    /**
+     * Quy đổi điểm MatchScore sang mức đánh giá độ phù hợp thống nhất.
+     *
+     * @return array{level: string, label: string, message: string}
+     */
+    public function evaluateSuitability(float $score): array
+    {
+        if ($score >= 80.0) {
+            return [
+                'level'   => 'very_suitable',
+                'label'   => 'Rất phù hợp',
+                'message' => 'CV của bạn đáp ứng rất tốt yêu cầu công việc này. Nên ưu tiên ứng tuyển.',
+            ];
+        }
+
+        if ($score >= 60.0) {
+            return [
+                'level'   => 'suitable',
+                'label'   => 'Phù hợp',
+                'message' => 'CV của bạn khá phù hợp với vị trí này, có thể cân nhắc ứng tuyển.',
+            ];
+        }
+
+        if ($score >= 40.0) {
+            return [
+                'level'   => 'partially_suitable',
+                'label'   => 'Phù hợp một phần',
+                'message' => 'CV đáp ứng một phần yêu cầu. Bạn nên kiểm tra các kỹ năng còn thiếu trước khi nộp.',
+            ];
+        }
+
+        return [
+            'level'   => 'not_suitable',
+            'label'   => 'Chưa phù hợp',
+            'message' => 'Độ tương đồng hiện còn thấp. Bạn nên cập nhật CV hoặc tham khảo vị trí khác.',
+        ];
+    }
+
+    /**
+     * Tìm CV confirmed phù hợp nhất cho 1 tin tuyển dụng công khai (P-PUB-02).
+     */
+    public function getBestMatchForJob(User $actor, int $jobId): array
+    {
+        $job = Job::query()
+            ->where('id', $jobId)
+            ->where('review_status', 'approved')
+            ->where('publication_status', 'active')
+            ->where(function ($q) {
+                $q->whereNull('expires_at')->orWhere('expires_at', '>', now());
+            })
+            ->firstOrFail();
+
+        $profile = $actor->candidateProfile;
+        if (!$profile) {
+            return [
+                'has_confirmed_cv' => false,
+                'ai_unavailable'   => false,
+                'best_match'       => null,
+                'cv_scores'        => [],
+            ];
+        }
+
+        $confirmedCvs = CandidateCV::query()
+            ->where('candidate_profile_id', $profile->id)
+            ->whereNull('deleted_at')
+            ->whereHas('extractions', function ($q) {
+                $q->where('review_status', 'confirmed')
+                    ->whereNotNull('confirmed_text')
+                    ->where('confirmed_text', '!=', '');
+            })
+            ->orderByDesc('uploaded_at')
+            ->orderByDesc('id')
+            ->limit(10)
+            ->get(['id', 'original_filename', 'uploaded_at']);
+
+        if ($confirmedCvs->isEmpty()) {
+            return [
+                'has_confirmed_cv' => false,
+                'ai_unavailable'   => false,
+                'best_match'       => null,
+                'cv_scores'        => [],
+            ];
+        }
+
+        $scoredEntries = [];
+        $aiUnavailable = false;
+
+        foreach ($confirmedCvs as $cv) {
+            try {
+                $matchResult = $this->calculate($cv->id, $job->id);
+                $score = (float) $matchResult->match_score;
+                $scoredEntries[] = [
+                    'cv'           => $cv,
+                    'match_result' => $matchResult,
+                    'match_score'  => $score,
+                    'suitability'  => $this->evaluateSuitability($score),
+                ];
+            } catch (RuntimeException $e) {
+                if ($e->getMessage() === 'AI_SERVICE_ERROR') {
+                    $aiUnavailable = true;
+                    break;
+                }
+                // Bỏ qua CV chưa hợp lệ (nếu có) và tiếp tục CV khác
+                continue;
+            }
+        }
+
+        if (empty($scoredEntries)) {
+            return [
+                'has_confirmed_cv' => true,
+                'ai_unavailable'   => $aiUnavailable,
+                'best_match'       => null,
+                'cv_scores'        => [],
+            ];
+        }
+
+        usort($scoredEntries, fn (array $a, array $b) => $b['match_score'] <=> $a['match_score']);
+
+        $top = $scoredEntries[0];
+        $cvScores = array_map(fn (array $entry) => [
+            'cv_id'             => $entry['cv']->id,
+            'original_filename' => $entry['cv']->original_filename,
+            'match_score'       => $entry['match_score'],
+            'suitability'       => $entry['suitability'],
+        ], $scoredEntries);
+
+        return [
+            'has_confirmed_cv' => true,
+            'ai_unavailable'   => $aiUnavailable,
+            'best_match'       => [
+                'best_cv' => [
+                    'id'                => $top['cv']->id,
+                    'original_filename' => $top['cv']->original_filename,
+                ],
+                'suitability'  => $top['suitability'],
+                'match_result' => $top['match_result'],
+            ],
+            'cv_scores' => $cvScores,
+        ];
+    }
+
+    /**
+     * Tính/đọc điểm CV tốt nhất theo lô cho trang danh sách việc làm (P-PUB-01).
+     */
+    public function getBestMatchesForJobs(User $actor, array $jobIds): array
+    {
+        $cleanIds = array_values(array_slice(array_unique(array_map('intval', $jobIds)), 0, 20));
+        if (empty($cleanIds)) {
+            return [
+                'has_confirmed_cv' => false,
+                'ai_unavailable'   => false,
+                'matches'          => (object) [],
+            ];
+        }
+
+        $profile = $actor->candidateProfile;
+        if (!$profile) {
+            return [
+                'has_confirmed_cv' => false,
+                'ai_unavailable'   => false,
+                'matches'          => (object) [],
+            ];
+        }
+
+        $confirmedCvs = CandidateCV::query()
+            ->where('candidate_profile_id', $profile->id)
+            ->whereNull('deleted_at')
+            ->whereHas('extractions', function ($q) {
+                $q->where('review_status', 'confirmed')
+                    ->whereNotNull('confirmed_text')
+                    ->where('confirmed_text', '!=', '');
+            })
+            ->orderByDesc('uploaded_at')
+            ->orderByDesc('id')
+            ->limit(5)
+            ->get(['id', 'original_filename', 'uploaded_at']);
+
+        if ($confirmedCvs->isEmpty()) {
+            return [
+                'has_confirmed_cv' => false,
+                'ai_unavailable'   => false,
+                'matches'          => (object) [],
+            ];
+        }
+
+        $publicJobs = Job::query()
+            ->whereIn('id', $cleanIds)
+            ->where('review_status', 'approved')
+            ->where('publication_status', 'active')
+            ->where(function ($q) {
+                $q->whereNull('expires_at')->orWhere('expires_at', '>', now());
+            })
+            ->pluck('id')
+            ->all();
+
+        $matches = [];
+        $aiUnavailable = false;
+
+        foreach ($publicJobs as $jobId) {
+            $bestForJob = null;
+
+            foreach ($confirmedCvs as $cv) {
+                try {
+                    $result = $this->calculate($cv->id, (int) $jobId);
+                    $score = (float) $result->match_score;
+
+                    if ($bestForJob === null || $score > $bestForJob['match_score']) {
+                        $bestForJob = [
+                            'best_cv' => [
+                                'id'                => $cv->id,
+                                'original_filename' => $cv->original_filename,
+                            ],
+                            'match_score'    => $score,
+                            'skill_coverage' => $result->skill_coverage !== null ? (float) $result->skill_coverage : null,
+                            'suitability'    => $this->evaluateSuitability($score),
+                        ];
+                    }
+                } catch (RuntimeException $e) {
+                    if ($e->getMessage() === 'AI_SERVICE_ERROR') {
+                        $aiUnavailable = true;
+                        break 2; // Dừng gọi thêm để tránh timeout dây chuyền
+                    }
+                    continue;
+                }
+            }
+
+            if ($bestForJob !== null) {
+                $matches[(string) $jobId] = $bestForJob;
+            }
+        }
+
+        return [
+            'has_confirmed_cv' => true,
+            'ai_unavailable'   => $aiUnavailable,
+            'matches'          => empty($matches) ? (object) [] : $matches,
+        ];
+    }
+
     private function normalizeForHash(string $text): string
     {
         $clean = trim(preg_replace('/\s+/u', ' ', mb_strtolower($text, 'UTF-8')) ?? '');

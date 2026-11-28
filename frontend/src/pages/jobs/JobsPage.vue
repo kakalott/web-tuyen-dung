@@ -51,6 +51,13 @@
       <div v-else-if="jobs.length" class="jobs-list">
         <div class="results-meta">Tìm thấy <strong>{{ totalJobs }}</strong> việc làm phù hợp</div>
 
+        <div
+          v-if="isCandidate && !loadingMatches && !hasConfirmedCv && !aiUnavailable"
+          class="candidate-ai-hint"
+        >
+          💡 <router-link to="/candidate/cvs" class="hint-link">Tải lên và xác nhận CV</router-link> để AI tự động đánh giá độ phù hợp cho từng việc làm.
+        </div>
+
         <div v-for="job in jobs" :key="job.id" class="job-card">
           <div class="card-main">
             <h3 class="job-title">
@@ -75,6 +82,24 @@
               </span>
               <span v-if="job.skills.length > 5" class="more-skills">+{{ job.skills.length - 5 }}</span>
             </div>
+
+            <!-- Khối đánh giá AI cho Candidate -->
+            <div v-if="isCandidate" class="ai-match-strip">
+              <span v-if="loadingMatches" class="ai-loading-text">
+                ⏳ AI đang đánh giá độ phù hợp...
+              </span>
+              <template v-else-if="matchMap[String(job.id)]">
+                <span class="match-score-pill">
+                  {{ formatScore(matchMap[String(job.id)].match_score) }}%
+                </span>
+                <span :class="['suitability-pill', `level-${matchMap[String(job.id)].suitability?.level || 'not_suitable'}`]">
+                  {{ matchMap[String(job.id)].suitability?.label }}
+                </span>
+                <span class="best-cv-text">
+                  CV phù hợp nhất: <strong>{{ matchMap[String(job.id)].best_cv?.original_filename }}</strong>
+                </span>
+              </template>
+            </div>
           </div>
 
           <div class="card-action">
@@ -90,14 +115,25 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { apiClient } from '@/services/apiClient';
+import { recommendationApi } from '@/services/recommendationApi';
+import { useAuthStore } from '@/stores/authStore';
 import EmptyState from '@/components/common/EmptyState.vue';
+
+const authStore = useAuthStore();
+const isCandidate = computed(() => authStore.isAuthenticated && authStore.role === 'candidate');
 
 const jobs = ref([]);
 const totalJobs = ref(0);
 const loading = ref(true);
 const error = ref('');
+
+const loadingMatches = ref(false);
+const hasConfirmedCv = ref(true);
+const aiUnavailable = ref(false);
+const matchMap = ref({});
+let matchRequestSeq = 0;
 
 const filters = ref({
   keyword: '',
@@ -138,11 +174,47 @@ const handleSearch = async () => {
     const res = await apiClient.request('GET', `/jobs${q ? `?${q}` : ''}`);
     jobs.value = res.data?.items || res.data || [];
     totalJobs.value = res.total ?? jobs.value.length;
+    loadBatchMatches(jobs.value);
   } catch (err) {
     error.value = err.message || 'Không thể tải danh sách việc làm.';
   } finally {
     loading.value = false;
   }
+};
+
+const loadBatchMatches = async (jobList) => {
+  const seq = ++matchRequestSeq;
+  matchMap.value = {};
+  aiUnavailable.value = false;
+
+  if (!isCandidate.value || !jobList.length) {
+    loadingMatches.value = false;
+    return;
+  }
+
+  loadingMatches.value = true;
+  try {
+    const jobIds = jobList.map((j) => j.id);
+    const res = await recommendationApi.getBestMatchesForJobs(jobIds);
+    if (seq !== matchRequestSeq) return; // Bỏ qua response cũ khi đổi bộ lọc/trang
+
+    const payload = res.data || {};
+    hasConfirmedCv.value = Boolean(payload.has_confirmed_cv);
+    aiUnavailable.value = Boolean(payload.ai_unavailable);
+    matchMap.value = payload.matches || {};
+  } catch {
+    if (seq !== matchRequestSeq) return;
+    aiUnavailable.value = true;
+  } finally {
+    if (seq === matchRequestSeq) {
+      loadingMatches.value = false;
+    }
+  }
+};
+
+const formatScore = (val) => {
+  if (val === null || val === undefined) return '0';
+  return Math.round(Number(val) * 10) / 10;
 };
 
 const formatDate = (ds) => {
@@ -349,6 +421,76 @@ onMounted(async () => {
   font-size: 0.75rem;
   color: #94a3b8;
   align-self: center;
+}
+
+.candidate-ai-hint {
+  background: #f0f9ff;
+  border: 1px solid #bae6fd;
+  color: #0369a1;
+  padding: 0.65rem 1rem;
+  border-radius: 0.5rem;
+  font-size: 0.85rem;
+}
+
+.hint-link {
+  color: #0284c7;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.ai-match-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.55rem;
+  padding-top: 0.55rem;
+  border-top: 1px dashed #e2e8f0;
+  font-size: 0.8125rem;
+}
+
+.ai-loading-text {
+  color: #64748b;
+  font-style: italic;
+}
+
+.match-score-pill {
+  font-weight: 800;
+  color: #0f172a;
+  background: #f1f5f9;
+  padding: 0.15rem 0.55rem;
+  border-radius: 0.375rem;
+}
+
+.suitability-pill {
+  padding: 0.15rem 0.6rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.level-very_suitable {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.level-suitable {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.level-partially_suitable {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.level-not_suitable {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.best-cv-text {
+  color: #475569;
 }
 
 .card-action {

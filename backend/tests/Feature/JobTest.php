@@ -382,4 +382,84 @@ class JobTest extends TestCase
         $this->getJson('/api/v1/jobs')->assertJsonPath('data.pagination.total', 0);
         $this->getJson("/api/v1/jobs/{$jobAId}")->assertStatus(404);
     }
+
+    /**
+     * TC-JOB-09: Tạo tin không gửi skill IDs -> tự động trích xuất từ JD vào job_skills.
+     */
+    public function test_company_creates_job_without_skill_ids_and_auto_extracts_from_jd(): void
+    {
+        $cat = $this->seedCatalogFixtures();
+        [$companyUser] = $this->createCompanyActor('auto_extract@company.com', 'verified');
+
+        Sanctum::actingAs($companyUser);
+
+        $payload = $this->validJobPayload($cat, [
+            'title'             => 'Senior Laravel Engineer',
+            'description'       => 'Tham gia xây dựng giao diện cùng Vue.js.',
+            'requirements_text' => 'Có kinh nghiệm thực chiến Laravel từ 2 năm.',
+        ]);
+        unset($payload['required_skill_ids'], $payload['preferred_skill_ids']);
+
+        $res = $this->postJson('/api/v1/company/jobs', $payload);
+        $res->assertStatus(201);
+
+        $jobId = $res->json('data.id');
+
+        $this->assertDatabaseHas('job_skills', [
+            'job_id'           => $jobId,
+            'skill_id'         => $cat['skillReq']->id,
+            'requirement_type' => 'required',
+        ]);
+        $this->assertDatabaseHas('job_skills', [
+            'job_id'           => $jobId,
+            'skill_id'         => $cat['skillPref']->id,
+            'requirement_type' => 'preferred',
+        ]);
+    }
+
+    /**
+     * TC-JOB-10: Sửa requirements_text của tin đã approved -> chuyển về pending/not_public và sync lại job_skills.
+     */
+    public function test_updating_requirements_of_approved_job_resets_status_and_resyncs_skills(): void
+    {
+        $cat = $this->seedCatalogFixtures();
+        [$companyUser] = $this->createCompanyActor('update_extract@company.com', 'verified');
+        $admin = $this->createAdmin();
+
+        Sanctum::actingAs($companyUser);
+        $createPayload = $this->validJobPayload($cat, [
+            'title'             => 'Laravel Developer',
+            'description'       => 'Phát triển API.',
+            'requirements_text' => 'Thành thạo Laravel.',
+        ]);
+        unset($createPayload['required_skill_ids'], $createPayload['preferred_skill_ids']);
+
+        $jobId = $this->postJson('/api/v1/company/jobs', $createPayload)->json('data.id');
+
+        Sanctum::actingAs($admin);
+        $this->patchJson("/api/v1/admin/jobs/{$jobId}/review", ['decision' => 'approve'])->assertStatus(200);
+
+        Sanctum::actingAs($companyUser);
+        $updatePayload = $this->validJobPayload($cat, [
+            'title'             => 'Frontend Engineer',
+            'description'       => 'Phát triển sản phẩm web.',
+            'requirements_text' => 'Thành thạo Vue.js từ 2 năm.',
+        ]);
+        unset($updatePayload['required_skill_ids'], $updatePayload['preferred_skill_ids']);
+
+        $updateRes = $this->patchJson("/api/v1/company/jobs/{$jobId}", $updatePayload);
+        $updateRes->assertStatus(200)
+            ->assertJsonPath('data.review_status', 'pending')
+            ->assertJsonPath('data.publication_status', 'not_public');
+
+        $this->assertDatabaseMissing('job_skills', [
+            'job_id'   => $jobId,
+            'skill_id' => $cat['skillReq']->id,
+        ]);
+        $this->assertDatabaseHas('job_skills', [
+            'job_id'           => $jobId,
+            'skill_id'         => $cat['skillPref']->id,
+            'requirement_type' => 'required',
+        ]);
+    }
 }

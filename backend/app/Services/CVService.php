@@ -7,6 +7,7 @@ use App\Models\CandidateCV;
 use App\Models\CandidateProfile;
 use App\Models\CVExtraction;
 use App\Models\Skill;
+use App\Models\SkillAlias;
 use App\Models\Application;
 use App\Models\Company;
 use App\Clients\PythonAIClient;
@@ -173,34 +174,57 @@ class CVService
         return $cv->fresh();
     }
 
+    private const OTHER_SKILLS_PREFIX = "Kỹ năng khác: ";
+
     public function confirm(User $actor, int $cvId, array $dto): CVExtraction
     {
         return DB::transaction(function () use ($cvId, $dto) {
             $extraction = CVExtraction::where('cv_id', $cvId)
                 ->where('extraction_status', 'success')
-                ->latest()->firstOrFail();
+                ->latest('id')
+                ->lockForUpdate()
+                ->firstOrFail();
 
+            // 1. Làm sạch & khử trùng lặp danh sách kỹ năng user nhập
+            $rawSkills = $this->deduplicateSkillStrings($dto['skills'] ?? []);
+
+            // 2. Phân loại ngầm: khớp ID chuẩn vs kỹ năng tự do
+            [$matchedSkillIds, $customSkillNames] = $this->classifySkills($rawSkills);
+
+            // 3. Lấy gốc từ extracted_text (do upload PDF), nối gọn kỹ năng ngoài danh mục để AI đọc ngữ nghĩa
+            $finalText = trim((string) $extraction->extracted_text);
+            if (!empty($customSkillNames)) {
+                $finalText .= "\n\n" . self::OTHER_SKILLS_PREFIX . implode(', ', $customSkillNames);
+            }
+
+            // 4. Cập nhật bản ghi extraction
             $extraction->update([
-                'confirmed_text' => $dto['confirmed_text'],
+                'confirmed_text' => $finalText,
                 'review_status'  => 'confirmed',
                 'confirmed_at'   => now(),
             ]);
 
-            $syncData = [];
-            foreach ($dto['confirmed_skill_ids'] as $skillId) {
-                $syncData[$skillId] = ['source' => 'manual', 'review_status' => 'confirmed'];
-            }
-            foreach ($dto['rejected_skill_ids'] ?? [] as $skillId) {
-                $syncData[$skillId] = ['source' => 'manual', 'review_status' => 'rejected'];
+            // 5. Đồng bộ bảng cv_extraction_skills cho các kỹ năng chuẩn
+            $existingDetectedIds = $extraction->extractionSkills()
+                ->where('source', 'detected')
+                ->pluck('skill_id')
+                ->all();
+
+            $extraction->extractionSkills()->delete();
+
+            foreach ($matchedSkillIds as $skillId) {
+                $extraction->extractionSkills()->create([
+                    'skill_id'      => $skillId,
+                    'source'        => in_array($skillId, $existingDetectedIds, true) ? 'detected' : 'manual',
+                    'review_status' => 'confirmed',
+                ]);
             }
 
-            $extraction->skills()->sync($syncData);
-
-            // Đồng bộ tự động các kỹ năng đã xác nhận sang candidate_skills của ứng viên (source = 'cv_confirmed')
+            // Đồng bộ tự động các kỹ năng chuẩn đã xác nhận sang candidate_skills của ứng viên (source = 'cv_confirmed')
             $cv = CandidateCV::find($cvId);
             if ($cv && ($profile = CandidateProfile::find($cv->candidate_profile_id))) {
                 $existing = $profile->skills()->pluck('skills.id')->all();
-                $toAttach = array_diff($dto['confirmed_skill_ids'], $existing);
+                $toAttach = array_diff($matchedSkillIds, $existing);
                 if (!empty($toAttach)) {
                     $attachData = [];
                     foreach ($toAttach as $sid) {
@@ -210,8 +234,81 @@ class CVService
                 }
             }
 
-            return $extraction->load('skills');
+            return $extraction->fresh(['skills']);
         });
+    }
+
+    private function deduplicateSkillStrings(array $skills): array
+    {
+        $seen = [];
+        $result = [];
+
+        foreach ($skills as $raw) {
+            $trimmed = preg_replace('/\s+/u', ' ', trim((string) $raw));
+            if ($trimmed === '') {
+                continue;
+            }
+            $norm = mb_strtolower($trimmed, 'UTF-8');
+            if (!isset($seen[$norm])) {
+                $seen[$norm] = true;
+                $result[] = $trimmed;
+            }
+        }
+
+        return $result;
+    }
+
+    private function classifySkills(array $cleanSkills): array
+    {
+        if (empty($cleanSkills)) {
+            return [[], []];
+        }
+
+        // Nạp từ điển chuẩn hóa từ skills & skill_aliases đang active
+        $canonicalMap = Skill::where('is_active', true)
+            ->pluck('id', 'normalized_name')
+            ->all();
+
+        $aliasMap = SkillAlias::query()
+            ->join('skills', 'skills.id', '=', 'skill_aliases.skill_id')
+            ->where('skill_aliases.is_active', true)
+            ->where('skills.is_active', true)
+            ->pluck('skill_aliases.skill_id', 'skill_aliases.normalized_alias')
+            ->all();
+
+        $matchedIds = [];
+        $customNames = [];
+
+        foreach ($cleanSkills as $skillName) {
+            $norm = mb_strtolower($skillName, 'UTF-8');
+            $skillId = $canonicalMap[$norm] ?? $aliasMap[$norm] ?? null;
+
+            if ($skillId !== null) {
+                $matchedIds[(int) $skillId] = true;
+            } else {
+                $customNames[] = $skillName;
+            }
+        }
+
+        return [array_keys($matchedIds), $customNames];
+    }
+
+    public function stripOtherSkillsFromText(string $text): string
+    {
+        $pattern = '/\R*' . preg_quote(self::OTHER_SKILLS_PREFIX, '/') . '[^\r\n]*$/u';
+        return rtrim((string) preg_replace($pattern, '', $text));
+    }
+
+    public function extractOtherSkillsFromText(?string $text): array
+    {
+        if (!$text) {
+            return [];
+        }
+        $pattern = '/^' . preg_quote(self::OTHER_SKILLS_PREFIX, '/') . '(.+)$/mu';
+        if (preg_match($pattern, $text, $matches)) {
+            return array_values(array_filter(array_map('trim', explode(',', $matches[1]))));
+        }
+        return [];
     }
 
     public function downloadOwn(User $actor, int $cvId)
@@ -221,6 +318,17 @@ class CVService
             'Content-Type'        => 'application/pdf',
             'Cache-Control'       => 'private, no-store',
             'Content-Disposition' => 'attachment; filename="' . $cv->original_filename . '"'
+        ]);
+    }
+
+    /**
+     * Soft-delete CV (chỉ cập nhật deleted_at, tuyệt đối không xóa vật lý DB hay file private_cvs
+     * để bảo toàn snapshot cho applications.cv_id).
+     */
+    public function softDelete(User $actor, CandidateCV $cv): void
+    {
+        $cv->update([
+            'deleted_at' => now(),
         ]);
     }
 
