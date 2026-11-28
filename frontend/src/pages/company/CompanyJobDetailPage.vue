@@ -45,6 +45,23 @@
         </p>
       </div>
 
+      <!-- Thông báo đang có bản chỉnh sửa chờ duyệt -->
+      <div v-if="job.has_pending_revision" class="alert-box revision-pending">
+        <h4 class="alert-title">⏳ Đang có bản chỉnh sửa chờ Admin kiểm duyệt</h4>
+        <p class="alert-desc">
+          Bản tin hiện tại vẫn đang hiển thị công khai bình thường. Khi Admin phê duyệt bản chỉnh sửa, nội dung mới sẽ tự động được áp dụng.
+        </p>
+      </div>
+
+      <!-- Thông báo lý do từ chối bản chỉnh sửa gần nhất -->
+      <div v-else-if="job.revision_rejection_reason" class="alert-box rejected">
+        <h4 class="alert-title">⚠️ Bản chỉnh sửa gần nhất bị từ chối</h4>
+        <p class="alert-desc">
+          <strong>Lý do từ chối bản sửa:</strong> {{ job.revision_rejection_reason }}
+        </p>
+        <p class="alert-hint">Bản tin đã duyệt trước đó vẫn đang hoạt động công khai bình thường.</p>
+      </div>
+
       <!-- Nội dung chi tiết -->
       <div class="detail-grid">
         <div class="main-column">
@@ -374,5 +391,10 @@ onMounted(async () => {
 .state-panel.error {
   color: #b91c1c;
   background: #fef2f2;
+}
+.alert-box.revision-pending {
+  background-color: #fffbeb;
+  border-color: #fde68a;
+  color: #92400e;
 }
 </style>

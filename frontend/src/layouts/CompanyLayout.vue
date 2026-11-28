@@ -26,9 +26,7 @@
           </span>
         </div>
         <div class="header-right">
-          <router-link to="/candidate/notifications" class="notification-link">
-            🔔 Thông báo
-          </router-link>
+          <NotificationBell />
         </div>
       </header>
 
@@ -44,6 +42,7 @@ import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/authStore';
 import { companyApi } from '@/services/companyApi';
+import NotificationBell from '@/components/common/NotificationBell.vue';
 
 const router = useRouter();
 const authStore = useAuthStore();

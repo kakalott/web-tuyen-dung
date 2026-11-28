@@ -23,6 +23,18 @@
               <span class="meta-val">{{ company.user?.name || '—' }} ({{ company.user?.email || '—' }})</span>
             </li>
             <li>
+              <span class="meta-label">Mã số thuế:</span>
+              <span class="meta-val">{{ company.tax_code || 'Chưa cung cấp' }}</span>
+            </li>
+            <li>
+              <span class="meta-label">Người đại diện pháp luật:</span>
+              <span class="meta-val">{{ company.legal_representative || 'Chưa cung cấp' }}</span>
+            </li>
+            <li>
+              <span class="meta-label">Địa chỉ trụ sở:</span>
+              <span class="meta-val">{{ company.address || 'Chưa cung cấp' }}</span>
+            </li>
+            <li>
               <span class="meta-label">Website công ty:</span>
               <span class="meta-val">
                 <a v-if="company.website_url" :href="company.website_url" target="_blank" class="link-site">
@@ -44,6 +56,91 @@
           <div class="desc-section">
             <h4 class="desc-title">Mô tả giới thiệu công ty:</h4>
             <p class="desc-content">{{ company.description || 'Chưa có thông tin mô tả.' }}</p>
+          </div>
+        </div>
+
+        <!-- Tài liệu pháp lý đính kèm -->
+        <div class="card docs-card">
+          <h3 class="desc-title">Tài liệu pháp lý đính kèm ({{ company.documents?.length || 0 }})</h3>
+          <div v-if="!company.documents?.length" class="empty-jobs">
+            Doanh nghiệp chưa tải lên tài liệu pháp lý nào.
+          </div>
+          <div v-else class="docs-list">
+            <div v-for="doc in company.documents" :key="doc.id" class="doc-row">
+              <div class="doc-info">
+                <span class="doc-type-pill">{{ docTypeLabel(doc.document_type) }}</span>
+                <strong>{{ doc.original_filename }}</strong>
+              </div>
+              <button type="button" @click="handleViewDoc(doc.id)" class="btn-view-doc">
+                📄 Xem tài liệu
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Lịch sử xét duyệt -->
+        <div class="card docs-card">
+          <h3 class="desc-title">Lịch sử xét duyệt hồ sơ</h3>
+          <div v-if="!company.verification_histories?.length" class="empty-jobs">
+            Chưa có lịch sử xử lý.
+          </div>
+          <ul v-else class="history-list">
+            <li v-for="h in company.verification_histories" :key="h.id" class="history-item">
+              <div class="history-top">
+                <strong>{{ h.action }}</strong>
+                <span class="text-muted">{{ formatDate(h.created_at) }}</span>
+              </div>
+              <p class="history-sub">
+                {{ h.from_status || '—' }} → {{ h.to_status }}
+                <span v-if="h.actor_name"> • {{ h.actor_name }}</span>
+              </p>
+              <p v-if="h.note" class="history-note">{{ h.note }}</p>
+            </li>
+          </ul>
+        </div>
+
+        <!-- 4 thẻ thống kê hoạt động & vi phạm -->
+        <div class="stats-grid">
+          <div class="stat-box">
+            <span class="stat-num">{{ company.jobs_total ?? 0 }}</span>
+            <span class="stat-label">Tổng tin đăng</span>
+          </div>
+          <div class="stat-box active">
+            <span class="stat-num">{{ company.active_jobs_count ?? 0 }}</span>
+            <span class="stat-label">Đang hoạt động</span>
+          </div>
+          <div class="stat-box danger">
+            <span class="stat-num">{{ company.hidden_jobs_count ?? 0 }}</span>
+            <span class="stat-label">Tin vi phạm / Bị ẩn</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-num">{{ company.rejected_jobs_count ?? 0 }}</span>
+            <span class="stat-label">Tin bị từ chối</span>
+          </div>
+        </div>
+
+        <!-- Bảng tin tuyển dụng gần đây của doanh nghiệp -->
+        <div class="card recent-jobs-card">
+          <h3 class="desc-title">Danh sách tin tuyển dụng gần đây</h3>
+          <div v-if="!company.recent_jobs?.length" class="empty-jobs">
+            Doanh nghiệp chưa đăng tin tuyển dụng nào.
+          </div>
+          <div v-else class="recent-jobs-list">
+            <div v-for="j in company.recent_jobs" :key="j.id" class="recent-job-row">
+              <div class="rj-main">
+                <router-link :to="`/admin/jobs/${j.id}`" class="rj-title">
+                  {{ j.title }}
+                </router-link>
+                <div class="rj-badges">
+                  <StatusBadge :status="j.review_status" domain="review" />
+                  <StatusBadge :status="j.publication_status" domain="publication" />
+                </div>
+                <p v-if="j.publication_status === 'hidden' && j.hidden_reason" class="rj-reason">
+                  Lý do ẩn: {{ j.hidden_reason }}
+                </p>
+              </div>
+              <router-link :to="`/admin/jobs/${j.id}`" class="rj-link">Xem →</router-link>
+            </div>
           </div>
         </div>
       </div>
@@ -104,6 +201,27 @@ const handleVerify = async (payload) => {
 
 const formatDate = (ds) => {
   return ds ? new Date(ds).toLocaleString('vi-VN') : '—';
+};
+
+const docTypeLabel = (t) => {
+  const map = {
+    business_license: 'Giấy phép ĐKKD',
+    tax_certificate: 'Giấy CN ĐKT',
+    authorization_letter: 'Giấy ủy quyền',
+    other: 'Tài liệu khác',
+  };
+  return map[t] || t;
+};
+
+const handleViewDoc = async (docId) => {
+  try {
+    const blob = await adminApi.viewCompanyDocumentBlob(companyId, docId);
+    const url = window.URL.createObjectURL(blob);
+    window.open(url, '_blank');
+    setTimeout(() => window.URL.revokeObjectURL(url), 10000);
+  } catch {
+    alert('Không thể mở tệp tài liệu.');
+  }
 };
 
 onMounted(loadCompany);
@@ -225,5 +343,183 @@ onMounted(loadCompany);
 .state-panel.error {
   color: #b91c1c;
   background: #fef2f2;
+}
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.stat-box {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.5rem;
+  padding: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.stat-box.active {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+}
+
+.stat-box.danger {
+  border-color: #fecaca;
+  background: #fef2f2;
+}
+
+.stat-num {
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.stat-label {
+  font-size: 0.75rem;
+  color: #64748b;
+}
+
+.recent-jobs-card {
+  margin-top: 1rem;
+}
+
+.empty-jobs {
+  font-size: 0.875rem;
+  color: #94a3b8;
+  padding: 0.75rem 0;
+}
+
+.recent-jobs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  margin-top: 0.65rem;
+}
+
+.recent-job-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.375rem;
+  background: #f8fafc;
+}
+
+.rj-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.rj-title {
+  font-weight: 600;
+  color: #0f172a;
+  text-decoration: none;
+  font-size: 0.9rem;
+}
+
+.rj-title:hover {
+  color: #0284c7;
+}
+
+.rj-badges {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.rj-reason {
+  margin: 0;
+  font-size: 0.78rem;
+  color: #b91c1c;
+}
+
+.rj-link {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #0284c7;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.docs-card {
+  margin-top: 1rem;
+}
+
+.docs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  margin-top: 0.5rem;
+}
+
+.doc-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.375rem;
+  font-size: 0.85rem;
+}
+
+.doc-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.doc-type-pill {
+  background: #e0f2fe;
+  color: #0369a1;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.15rem 0.5rem;
+  border-radius: 0.25rem;
+}
+
+.btn-view-doc {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+  padding: 0.35rem 0.75rem;
+  border-radius: 0.375rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.history-list {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.history-item {
+  padding: 0.6rem 0.8rem;
+  border-left: 3px solid #0284c7;
+  background: #f8fafc;
+  border-radius: 0.25rem;
+  font-size: 0.82rem;
+}
+
+.history-top {
+  display: flex;
+  justify-content: space-between;
+}
+
+.history-sub,
+.history-note {
+  margin: 0.2rem 0 0;
+  color: #475569;
 }
 </style>

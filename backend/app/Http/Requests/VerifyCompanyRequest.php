@@ -15,14 +15,31 @@ class VerifyCompanyRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'verification_status' => ['required', 'string', Rule::in(['verified', 'unverified'])],
+            'action'              => ['nullable', 'string', Rule::in(['approve', 'reject', 'request_supplement'])],
+            'verification_status' => ['required_without:action', 'nullable', 'string', Rule::in(['verified', 'unverified'])],
             'note'                => [
-                'required_if:verification_status,unverified',
                 'nullable',
                 'string',
                 'max:2000',
             ],
+            'hide_active_jobs'    => ['nullable', 'boolean'],
         ];
+    }
+
+    public function withValidator($validator): void
+    {
+        $validator->after(function ($validator) {
+            $action = $this->input('action');
+            $status = $this->input('verification_status');
+            $note = trim((string) $this->input('note', ''));
+
+            $requiresNote = in_array($action, ['reject', 'request_supplement'], true)
+                || ($action === null && $status === 'unverified');
+
+            if ($requiresNote && $note === '') {
+                $validator->errors()->add('note', 'Vui lòng nhập ghi chú lý do khi từ chối, yêu cầu bổ sung hoặc thu hồi xác minh.');
+            }
+        });
     }
 
     public function messages(): array

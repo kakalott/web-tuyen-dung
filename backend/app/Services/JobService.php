@@ -280,27 +280,54 @@ class JobService
                 $oldRequiredIds !== $newRequiredIds ||
                 $oldPreferredIds !== $newPreferredIds;
 
-            $lockedJob->title              = $newTitle;
-            $lockedJob->description        = $newDescription;
-            $lockedJob->requirements_text  = $newRequirements;
-            $lockedJob->job_group_id       = $newJobGroupId;
-            $lockedJob->employment_type_id = $newEmpTypeId;
-            $lockedJob->work_mode_id       = $newWorkModeId;
-            $lockedJob->seniority_level_id = $newSeniorityId;
-            $lockedJob->expires_at         = $newExpiresAt;
+            // Nhánh A: Tin đang công khai (approved + active) -> giữ nguyên bản live, lưu bản nháp vào pending_revision_payload
+            if ($lockedJob->review_status === 'approved' && $lockedJob->publication_status === 'active') {
+                if ($mainFieldsChanged) {
+                    $lockedJob->pending_revision_payload = [
+                        'title'               => $newTitle,
+                        'description'         => $newDescription,
+                        'requirements_text'   => $newRequirements,
+                        'job_group_id'        => $newJobGroupId,
+                        'employment_type_id'  => $newEmpTypeId,
+                        'work_mode_id'        => $newWorkModeId,
+                        'seniority_level_id'  => $newSeniorityId,
+                        'expires_at'          => $newExpiresAt?->toIso8601String(),
+                        'required_skill_ids'  => $newRequiredIds,
+                        'preferred_skill_ids' => $newPreferredIds,
+                    ];
+                    $lockedJob->pending_revision_submitted_at = now();
+                    $lockedJob->revision_rejection_reason     = null;
+                } else {
+                    $lockedJob->pending_revision_payload      = null;
+                    $lockedJob->pending_revision_submitted_at = null;
+                }
 
-            // BR-JOB-04 & DEC-REVIEW: Thay đổi nội dung chính sau khi duyệt/từ chối -> reset về chờ duyệt
-            if ($mainFieldsChanged && in_array($lockedJob->review_status, ['approved', 'rejected'], true)) {
-                $lockedJob->review_status      = 'pending';
-                $lockedJob->publication_status = 'not_public';
-                $lockedJob->rejection_reason   = null;
-                $lockedJob->reviewed_by        = null;
-                $lockedJob->reviewed_at        = null;
+                $lockedJob->save();
+            } else {
+                // Nhánh B: Tin chưa công khai (pending, rejected, ...) -> cập nhật trực tiếp vào cột live
+                $lockedJob->title              = $newTitle;
+                $lockedJob->description        = $newDescription;
+                $lockedJob->requirements_text  = $newRequirements;
+                $lockedJob->job_group_id       = $newJobGroupId;
+                $lockedJob->employment_type_id = $newEmpTypeId;
+                $lockedJob->work_mode_id       = $newWorkModeId;
+                $lockedJob->seniority_level_id = $newSeniorityId;
+                $lockedJob->expires_at         = $newExpiresAt;
+                $lockedJob->pending_revision_payload      = null;
+                $lockedJob->pending_revision_submitted_at = null;
+
+                if ($mainFieldsChanged && in_array($lockedJob->review_status, ['approved', 'rejected'], true)) {
+                    $lockedJob->review_status      = 'pending';
+                    $lockedJob->publication_status = 'not_public';
+                    $lockedJob->rejection_reason   = null;
+                    $lockedJob->reviewed_by        = null;
+                    $lockedJob->reviewed_at        = null;
+                }
+
+                $lockedJob->save();
+
+                $this->syncJobSkills($lockedJob->id, $newRequiredIds, $newPreferredIds);
             }
-
-            $lockedJob->save();
-
-            $this->syncJobSkills($lockedJob->id, $newRequiredIds, $newPreferredIds);
 
             return $lockedJob->fresh()->load([
                 'company:id,company_name,verification_status',
@@ -328,7 +355,9 @@ class JobService
                 throw new HttpException(409, 'STATE_CONFLICT: Chỉ có thể đóng tin đang ở trạng thái hoạt động (active).');
             }
 
-            $lockedJob->publication_status = 'closed';
+            $lockedJob->publication_status            = 'closed';
+            $lockedJob->pending_revision_payload      = null;
+            $lockedJob->pending_revision_submitted_at = null;
             $lockedJob->save();
 
             return $lockedJob->fresh();

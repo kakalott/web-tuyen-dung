@@ -4,6 +4,12 @@ export const adminApi = {
   // API-ADM-08: Thống kê tổng quan Dashboard
   getDashboard: () => apiClient.request('GET', '/admin/dashboard'),
 
+  // Danh sách doanh nghiệp tổng hợp theo tab & risk metrics
+  listCompanies: (params = {}) => {
+    const q = new URLSearchParams(params).toString();
+    return apiClient.request('GET', `/admin/companies${q ? `?${q}` : ''}`);
+  },
+
   // API-ADM-01: Danh sách công ty chờ xác minh
   getUnverifiedCompanies: () => apiClient.request('GET', '/admin/companies/unverified'),
 
@@ -12,6 +18,10 @@ export const adminApi = {
 
   // API-ADM-03: Xét duyệt doanh nghiệp (verify)
   verifyCompany: (companyId, payload) => apiClient.request('PATCH', `/admin/companies/${companyId}/verification`, payload),
+
+  // Xem tài liệu pháp lý của doanh nghiệp qua Blob stream
+  viewCompanyDocumentBlob: (companyId, docId) =>
+    apiClient.downloadBlob(`/admin/companies/${companyId}/documents/${docId}/file`),
 
   // API-ADM-04: Danh sách tin tuyển dụng chờ duyệt
   getPendingJobs: () => apiClient.request('GET', '/admin/jobs/pending'),

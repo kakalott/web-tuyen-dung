@@ -20,13 +20,16 @@ class ApplicationResource extends JsonResource
             'status'               => $this->status,
             'applied_at'           => $this->applied_at?->toIso8601String(),
             'withdrawn_at'         => $this->withdrawn_at?->toIso8601String(),
+            'company_verification_status' => $this->whenLoaded('job', fn () => $this->job?->relationLoaded('company') ? $this->job?->company?->verification_status : null),
+            'job_publication_status'      => $this->whenLoaded('job', fn () => $this->job?->publication_status),
 
             // Thông tin tin tuyển dụng & công ty (khi load job)
             'job' => $this->whenLoaded('job', fn () => [
-                'id'           => $this->job->id,
-                'title'        => $this->job->title,
-                'company_id'   => $this->job->company_id,
-                'company_name' => $this->job->relationLoaded('company') ? $this->job->company?->company_name : null,
+                'id'                 => $this->job->id,
+                'title'              => $this->job->title,
+                'publication_status' => $this->job->publication_status,
+                'company_id'         => $this->job->company_id,
+                'company_name'       => $this->job->relationLoaded('company') ? $this->job->company?->company_name : null,
             ]),
 
             // Thông tin ứng viên (chỉ trả khi load candidateProfile cho doanh nghiệp)

@@ -78,9 +78,12 @@ const loadNotifications = async () => {
   loading.value = true;
   error.value = '';
   try {
-    const params = filterMode.value === 'unread' ? 'is_read=0' : filterMode.value === 'read' ? 'is_read=1' : '';
+    const params = {
+      read_filter: filterMode.value,
+      page_size: 30,
+    };
     const res = await notificationApi.getNotifications(params);
-    notifications.value = res.data || [];
+    notifications.value = res.data?.items || [];
   } catch (err) {
     error.value = err.message || 'Không thể tải thông báo.';
   } finally {

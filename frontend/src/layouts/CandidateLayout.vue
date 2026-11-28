@@ -29,9 +29,7 @@
     <div class="main-area">
       <header class="top-header">
         <h2 class="greeting">Xin chào, {{ authStore.user?.name }}</h2>
-        <router-link to="/candidate/notifications" class="notification-link">
-          🔔 Thông báo
-        </router-link>
+        <NotificationBell />
       </header>
 
       <main class="content-area">
@@ -44,6 +42,7 @@
 <script setup>
 import { useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/authStore';
+import NotificationBell from '@/components/common/NotificationBell.vue';
 
 const router = useRouter();
 const authStore = useAuthStore();

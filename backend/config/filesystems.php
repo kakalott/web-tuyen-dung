@@ -67,6 +67,13 @@ return [
             'throw' => false,
         ],
 
+        'private_company_docs' => [
+            'driver' => 'local',
+            'root' => storage_path('app/private_company_docs'),
+            'visibility' => 'private',
+            'throw' => false,
+        ],
+
     ],
 
     /*

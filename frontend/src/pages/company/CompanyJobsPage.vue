@@ -75,7 +75,12 @@
               <StatusBadge :status="job.review_status" domain="review" />
             </td>
             <td>
-              <StatusBadge :status="job.publication_status" domain="publication" />
+              <div class="pub-cell">
+                <StatusBadge :status="job.publication_status" domain="publication" />
+                <span v-if="job.has_pending_revision" class="revision-badge">
+                  Có bản sửa chờ duyệt
+                </span>
+              </div>
             </td>
             <td class="text-muted text-sm">
               {{ formatDate(job.expires_at) }}
@@ -368,5 +373,22 @@ onMounted(async () => {
   color: #b91c1c;
   background: #fef2f2;
   border: 1px solid #fecaca;
+}
+.pub-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.revision-badge {
+  display: inline-block;
+  padding: 0.15rem 0.55rem;
+  border-radius: 9999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: #fef3c7;
+  color: #b45309;
+  border: 1px solid #fde68a;
 }
 </style>

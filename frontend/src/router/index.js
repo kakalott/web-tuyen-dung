@@ -224,6 +224,11 @@ const routes = [
         name: 'admin-catalog-lookups',
         component: AdminLookupsPage,
       },
+      {
+        path: 'notifications',
+        name: 'admin-notifications',
+        component: NotificationsPage,
+      },
     ],
   },
 

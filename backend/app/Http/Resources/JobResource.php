@@ -2,6 +2,11 @@
 
 namespace App\Http\Resources;
 
+use App\Models\EmploymentType;
+use App\Models\JobGroup;
+use App\Models\SeniorityLevel;
+use App\Models\Skill;
+use App\Models\WorkMode;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -32,11 +37,21 @@ class JobResource extends JsonResource
             'review_status'      => $this->review_status,
             'publication_status' => $this->publication_status,
 
-            // Chỉ hiển thị lý do từ chối / ẩn tin cho Admin hoặc chủ sở hữu doanh nghiệp
+            // Chỉ hiển thị lý do từ chối / ẩn tin và thông tin bản chỉnh sửa cho Admin hoặc chủ sở hữu doanh nghiệp
             'rejection_reason'   => $this->when($canSeeModerationFields, $this->rejection_reason),
             'hidden_reason'      => $this->when($canSeeModerationFields, $this->hidden_reason),
             'reviewed_by'        => $this->when($canSeeModerationFields, $this->reviewed_by),
             'reviewed_at'        => $this->when($canSeeModerationFields, $this->reviewed_at?->toIso8601String()),
+            'has_pending_revision' => $this->when($canSeeModerationFields, $this->hasPendingRevision()),
+            'pending_revision_submitted_at' => $this->when(
+                $canSeeModerationFields,
+                $this->pending_revision_submitted_at?->toIso8601String()
+            ),
+            'revision_rejection_reason' => $this->when($canSeeModerationFields, $this->revision_rejection_reason),
+            'pending_revision' => $this->when(
+                $canSeeModerationFields && $this->hasPendingRevision(),
+                fn () => $this->resolvePendingRevisionPayload($this->pending_revision_payload)
+            ),
 
             'created_at'         => $this->created_at?->toIso8601String(),
             'updated_at'         => $this->updated_at?->toIso8601String(),
@@ -74,6 +89,56 @@ class JobResource extends JsonResource
                 'name'             => $skill->name,
                 'requirement_type' => $skill->pivot->requirement_type ?? null,
             ])->values()),
+        ];
+    }
+
+    private function resolvePendingRevisionPayload(?array $payload): ?array
+    {
+        if (empty($payload)) {
+            return null;
+        }
+
+        $reqIds = array_map('intval', $payload['required_skill_ids'] ?? []);
+        $prefIds = array_map('intval', $payload['preferred_skill_ids'] ?? []);
+        $allSkillIds = array_values(array_unique(array_merge($reqIds, $prefIds)));
+        $skillNames = !empty($allSkillIds)
+            ? Skill::whereIn('id', $allSkillIds)->pluck('name', 'id')->all()
+            : [];
+
+        $skills = [];
+        foreach ($reqIds as $sid) {
+            if (isset($skillNames[$sid])) {
+                $skills[] = ['id' => $sid, 'name' => $skillNames[$sid], 'requirement_type' => 'required'];
+            }
+        }
+        foreach ($prefIds as $sid) {
+            if (isset($skillNames[$sid])) {
+                $skills[] = ['id' => $sid, 'name' => $skillNames[$sid], 'requirement_type' => 'preferred'];
+            }
+        }
+
+        return [
+            'title'              => $payload['title'] ?? null,
+            'description'        => $payload['description'] ?? null,
+            'requirements_text'  => $payload['requirements_text'] ?? null,
+            'job_group_id'       => $payload['job_group_id'] ?? null,
+            'employment_type_id' => $payload['employment_type_id'] ?? null,
+            'work_mode_id'       => $payload['work_mode_id'] ?? null,
+            'seniority_level_id' => $payload['seniority_level_id'] ?? null,
+            'expires_at'         => $payload['expires_at'] ?? null,
+            'job_group'          => !empty($payload['job_group_id'])
+                ? ['id' => (int) $payload['job_group_id'], 'name' => JobGroup::find($payload['job_group_id'])?->name]
+                : null,
+            'employment_type'    => !empty($payload['employment_type_id'])
+                ? ['id' => (int) $payload['employment_type_id'], 'name' => EmploymentType::find($payload['employment_type_id'])?->name]
+                : null,
+            'work_mode'          => !empty($payload['work_mode_id'])
+                ? ['id' => (int) $payload['work_mode_id'], 'name' => WorkMode::find($payload['work_mode_id'])?->name]
+                : null,
+            'seniority_level'    => !empty($payload['seniority_level_id'])
+                ? ['id' => (int) $payload['seniority_level_id'], 'name' => SeniorityLevel::find($payload['seniority_level_id'])?->name]
+                : null,
+            'skills'             => $skills,
         ];
     }
 }

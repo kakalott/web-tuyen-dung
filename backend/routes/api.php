@@ -113,6 +113,12 @@ Route::prefix('v1')->group(function () {
                 Route::get('/profile', [CompanyProfileController::class, 'show']);
                 Route::patch('/profile', [CompanyProfileController::class, 'update']);
 
+                // Hồ sơ pháp lý xác minh doanh nghiệp
+                Route::post('/verification/documents', [CompanyProfileController::class, 'uploadDocument']);
+                Route::delete('/verification/documents/{docId}', [CompanyProfileController::class, 'deleteDocument'])->whereNumber('docId');
+                Route::get('/verification/documents/{docId}/file', [CompanyProfileController::class, 'streamDocument'])->whereNumber('docId');
+                Route::post('/verification/submit', [CompanyProfileController::class, 'submitVerification']);
+
                 // API-JOB-03..07
                 Route::get('/jobs', [CompanyJobController::class, 'indexOwn']);
                 Route::post('/jobs', [CompanyJobController::class, 'store']);
@@ -142,8 +148,12 @@ Route::prefix('v1')->group(function () {
                 Route::get('/dashboard', [AdminDashboardController::class, 'dashboard']);
 
                 // API-ADM-01..03
+                Route::get('/companies', [AdminCompanyController::class, 'index']);
                 Route::get('/companies/unverified', [AdminCompanyController::class, 'unverified']);
                 Route::get('/companies/{companyId}', [AdminCompanyController::class, 'showCompany'])->whereNumber('companyId');
+                Route::get('/companies/{companyId}/documents/{docId}/file', [AdminCompanyController::class, 'streamDocument'])
+                    ->whereNumber('companyId')
+                    ->whereNumber('docId');
                 Route::patch('/companies/{companyId}/verification', [AdminCompanyController::class, 'verify'])->whereNumber('companyId');
 
                 // API-ADM-04..07

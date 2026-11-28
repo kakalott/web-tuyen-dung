@@ -16,6 +16,7 @@
         <thead>
           <tr>
             <th>Tiêu đề công việc</th>
+            <th>Loại kiểm duyệt</th>
             <th>Doanh nghiệp đăng</th>
             <th>Trạng thái duyệt</th>
             <th>Ngày gửi</th>
@@ -28,13 +29,21 @@
               {{ job.title }}
             </td>
             <td>
+              <span v-if="job.has_pending_revision" class="queue-badge revision">
+                Chỉnh sửa tin đang hoạt động
+              </span>
+              <span v-else class="queue-badge new-job">
+                Tin mới
+              </span>
+            </td>
+            <td>
               <span class="company-name">{{ job.company?.company_name || 'Doanh nghiệp' }}</span>
             </td>
             <td>
               <StatusBadge :status="job.review_status" domain="review" />
             </td>
             <td class="text-sm text-muted">
-              {{ formatDate(job.created_at) }}
+              {{ formatDate(job.has_pending_revision ? job.pending_revision_submitted_at : job.created_at) }}
             </td>
             <td class="text-right">
               <router-link :to="`/admin/jobs/${job.id}`" class="btn-review">
@@ -193,5 +202,22 @@ onMounted(loadPendingJobs);
 .state-panel.error {
   color: #b91c1c;
   background: #fef2f2;
+}
+.queue-badge {
+  display: inline-block;
+  padding: 0.2rem 0.6rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.queue-badge.new-job {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.queue-badge.revision {
+  background: #fef3c7;
+  color: #b45309;
 }
 </style>

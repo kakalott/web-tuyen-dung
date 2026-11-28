@@ -14,9 +14,12 @@ class UpdateCompanyProfileRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'company_name' => ['required', 'string', 'max:200'],
-            'description'  => ['nullable', 'string', 'max:10000'],
-            'website_url'  => ['nullable', 'url', 'max:255'],
+            'company_name'         => ['required', 'string', 'max:200'],
+            'description'          => ['nullable', 'string', 'max:10000'],
+            'website_url'          => ['nullable', 'url', 'max:255'],
+            'tax_code'             => ['nullable', 'string', 'max:50'],
+            'legal_representative' => ['nullable', 'string', 'max:150'],
+            'address'              => ['nullable', 'string', 'max:255'],
         ];
     }
 

@@ -10,7 +10,7 @@ use InvalidArgumentException;
 
 class NotificationService
 {
-    public const ALLOWED_RELATED_TYPES = ['job', 'application', 'interview'];
+    public const ALLOWED_RELATED_TYPES = ['job', 'application', 'interview', 'company'];
 
     /**
      * NOTI-001: Tạo thông báo nội bộ trên website (gọi bên trong DB::transaction của sự kiện nghiệp vụ).
@@ -35,6 +35,20 @@ class NotificationService
             'read_at'      => null,
             'created_at'   => $payload['created_at'] ?? now(),
         ]);
+    }
+
+    /**
+     * Gửi thông báo tới tất cả tài khoản Admin đang hoạt động.
+     */
+    public function notifyAdmins(string $event, array $payload): void
+    {
+        $adminIds = User::where('role', 'admin')
+            ->where('account_status', 'active')
+            ->pluck('id');
+
+        foreach ($adminIds as $adminId) {
+            $this->notifyUser((int) $adminId, $event, $payload);
+        }
     }
 
     /**

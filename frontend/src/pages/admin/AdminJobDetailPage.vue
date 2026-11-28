@@ -41,10 +41,78 @@
           <div class="content-block">
             <h4 class="block-title">Kỹ năng gắn với tin:</h4>
             <div class="skills-wrap">
-              <span v-for="s in job.skills" :key="s.id" :class="['skill-pill', s.pivot?.requirement_type]">
-                {{ s.name }} ({{ s.pivot?.requirement_type === 'required' ? 'Bắt buộc' : 'Ưu tiên' }})
+              <span v-for="s in job.skills" :key="s.id" :class="['skill-pill', s.requirement_type || s.pivot?.requirement_type]">
+                {{ s.name }} ({{ (s.requirement_type || s.pivot?.requirement_type) === 'required' ? 'Bắt buộc' : 'Ưu tiên' }})
               </span>
               <span v-if="!job.skills?.length" class="text-muted text-sm">Không gắn kỹ năng nào.</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bảng so sánh Bản đang công khai vs Bản đề xuất chỉnh sửa -->
+        <div v-if="job.has_pending_revision && job.pending_revision" class="card revision-diff-card">
+          <div class="diff-header">
+            <h3 class="diff-title">📝 So sánh bản chỉnh sửa chờ duyệt</h3>
+            <span class="diff-time">Gửi lúc: {{ formatDate(job.pending_revision_submitted_at) }}</span>
+          </div>
+          <p class="diff-subtitle">
+            Bản tin cũ vẫn đang hiển thị công khai. Dưới đây là các thay đổi doanh nghiệp đề xuất:
+          </p>
+
+          <div class="diff-table">
+            <div class="diff-row">
+              <div class="diff-field">Tiêu đề</div>
+              <div class="diff-old">{{ job.title }}</div>
+              <div :class="['diff-new', { changed: job.title !== job.pending_revision.title }]">
+                {{ job.pending_revision.title }}
+              </div>
+            </div>
+
+            <div class="diff-row">
+              <div class="diff-field">Mô tả công việc</div>
+              <div class="diff-old pre-text">{{ job.description }}</div>
+              <div :class="['diff-new pre-text', { changed: job.description !== job.pending_revision.description }]">
+                {{ job.pending_revision.description }}
+              </div>
+            </div>
+
+            <div class="diff-row">
+              <div class="diff-field">Yêu cầu ứng viên</div>
+              <div class="diff-old pre-text">{{ job.requirements_text }}</div>
+              <div :class="['diff-new pre-text', { changed: job.requirements_text !== job.pending_revision.requirements_text }]">
+                {{ job.pending_revision.requirements_text }}
+              </div>
+            </div>
+
+            <div class="diff-row">
+              <div class="diff-field">Danh mục &amp; Hạn nộp</div>
+              <div class="diff-old">
+                {{ job.job_group?.name || '—' }} • {{ job.employment_type?.name || '—' }} •
+                {{ job.work_mode?.name || '—' }} • {{ job.seniority_level?.name || '—' }} •
+                Hạn: {{ formatDate(job.expires_at) }}
+              </div>
+              <div class="diff-new changed">
+                {{ job.pending_revision.job_group?.name || '—' }} •
+                {{ job.pending_revision.employment_type?.name || '—' }} •
+                {{ job.pending_revision.work_mode?.name || '—' }} •
+                {{ job.pending_revision.seniority_level?.name || '—' }} •
+                Hạn: {{ formatDate(job.pending_revision.expires_at) }}
+              </div>
+            </div>
+
+            <div class="diff-row">
+              <div class="diff-field">Kỹ năng đề xuất</div>
+              <div class="diff-old">
+                <span v-for="s in job.skills" :key="`old-${s.id}`" :class="['skill-pill', s.requirement_type || s.pivot?.requirement_type]">
+                  {{ s.name }}
+                </span>
+              </div>
+              <div class="diff-new changed">
+                <span v-for="s in job.pending_revision.skills" :key="`new-${s.id}`" :class="['skill-pill', s.requirement_type]">
+                  {{ s.name }} ({{ s.requirement_type === 'required' ? 'Bắt buộc' : 'Ưu tiên' }})
+                </span>
+                <span v-if="!job.pending_revision.skills?.length" class="text-muted text-sm">Không có</span>
+              </div>
             </div>
           </div>
         </div>
@@ -62,7 +130,7 @@
             :disabled="submitting"
             class="btn-action approve"
           >
-            ✓ Phê duyệt tin (Approved)
+            {{ job.has_pending_revision ? '✓ Duyệt bản chỉnh sửa' : '✓ Phê duyệt tin (Approved)' }}
           </button>
 
           <!-- Nút Từ chối -->
@@ -71,7 +139,7 @@
             :disabled="submitting"
             class="btn-action reject"
           >
-            ✕ Từ chối (Yêu cầu sửa lại)
+            {{ job.has_pending_revision ? '✕ Từ chối bản chỉnh sửa' : '✕ Từ chối (Yêu cầu sửa lại)' }}
           </button>
 
           <!-- Nút Ẩn tin vi phạm -->
@@ -481,5 +549,78 @@ onMounted(loadJob);
 .state-panel.error {
   color: #b91c1c;
   background: #fef2f2;
+}
+.revision-diff-card {
+  margin-top: 1.5rem;
+  border: 1.5px solid #fde68a;
+  background: #fffdf5;
+}
+
+.diff-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.35rem;
+}
+
+.diff-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #92400e;
+}
+
+.diff-time {
+  font-size: 0.8rem;
+  color: #64748b;
+}
+
+.diff-subtitle {
+  margin: 0 0 1rem;
+  font-size: 0.85rem;
+  color: #475569;
+}
+
+.diff-table {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.diff-row {
+  display: grid;
+  grid-template-columns: 140px 1fr 1fr;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.375rem;
+  font-size: 0.85rem;
+}
+
+.diff-field {
+  font-weight: 700;
+  color: #1e293b;
+}
+
+.diff-old {
+  color: #64748b;
+  background: #f8fafc;
+  padding: 0.5rem;
+  border-radius: 0.25rem;
+}
+
+.diff-new {
+  color: #0f172a;
+  background: #f8fafc;
+  padding: 0.5rem;
+  border-radius: 0.25rem;
+}
+
+.diff-new.changed {
+  background: #fefce8;
+  border: 1px solid #fde047;
 }
 </style>

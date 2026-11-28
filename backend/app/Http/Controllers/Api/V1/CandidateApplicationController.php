@@ -50,15 +50,17 @@ class CandidateApplicationController extends Controller
         );
 
         $items = collect($paginator->items())->map(fn (Application $app) => [
-            'id'           => $app->id,
-            'job_id'       => $app->job_id,
-            'job_title'    => $app->job?->title,
-            'company_name' => $app->job?->company?->company_name,
-            'cv_id'        => $app->cv_id,
-            'cv_filename'  => $app->cv?->original_filename ?? $app->candidateCV?->original_filename,
-            'status'       => $app->status,
-            'applied_at'   => $app->applied_at?->toIso8601String(),
-            'interviews'   => InterviewResource::collection($app->interviews)->resolve($request),
+            'id'                          => $app->id,
+            'job_id'                      => $app->job_id,
+            'job_title'                   => $app->job?->title,
+            'company_name'                => $app->job?->company?->company_name,
+            'company_verification_status' => $app->job?->company?->verification_status,
+            'job_publication_status'      => $app->job?->publication_status,
+            'cv_id'                       => $app->cv_id,
+            'cv_filename'                 => $app->cv?->original_filename ?? $app->candidateCV?->original_filename,
+            'status'                      => $app->status,
+            'applied_at'                  => $app->applied_at?->toIso8601String(),
+            'interviews'                  => InterviewResource::collection($app->interviews)->resolve($request),
         ])->values();
 
         return response()->json([

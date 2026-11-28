@@ -9,6 +9,10 @@
     <div v-else-if="pageError" class="state-panel error">{{ pageError }}</div>
 
     <form v-else @submit.prevent="promptWarningBeforeSubmit" class="editor-form">
+      <div v-if="isEditMode && isApprovedActive" class="revision-info-banner">
+        ℹ️ Tin tuyển dụng hiện vẫn đang hiển thị công khai bản cũ. Mọi thay đổi bạn lưu sẽ được gửi Admin kiểm duyệt trước khi áp dụng.
+      </div>
+
       <!-- Thông tin chung -->
       <div class="card">
         <h3 class="card-title">1. Thông tin chung</h3>
@@ -118,13 +122,13 @@
     <!-- Modal Cảnh báo khi sửa tin đã approved (BR-JOB-04) -->
     <div v-if="showWarningModal" class="modal-overlay">
       <div class="modal-card">
-        <h3 class="modal-title">Cảnh báo phê duyệt lại</h3>
+        <h3 class="modal-title">Xác nhận gửi bản chỉnh sửa</h3>
         <p class="modal-body">
-          Tin này hiện đang ở trạng thái <strong>Đã duyệt (approved)</strong>. Nếu bạn cập nhật các thông tin chính (tiêu đề, mô tả, yêu cầu, kỹ năng), tin sẽ <strong>tự động chuyển về trạng thái Chờ duyệt (pending)</strong> và tạm ngừng hiển thị công khai cho đến khi Admin kiểm duyệt lại.
+          Tin này hiện đang ở trạng thái <strong>Đã duyệt (approved)</strong>. Bản tin cũ sẽ <strong>vẫn tiếp tục hiển thị công khai</strong> và nhận hồ sơ bình thường trong lúc Admin kiểm duyệt bản chỉnh sửa mới của bạn.
         </p>
         <div class="modal-actions">
           <button @click="showWarningModal = false" class="btn-cancel">Hủy</button>
-          <button @click="submitJobForm" class="btn-confirm-danger">Vẫn tiếp tục lưu</button>
+          <button @click="submitJobForm" class="btn-confirm-danger">Gửi bản chỉnh sửa</button>
         </div>
       </div>
     </div>
@@ -144,6 +148,10 @@ const { errors: formErrors, fromApi422, clearErrors } = useFormErrors();
 
 const isEditMode = computed(() => !!route.params.jobId);
 const originalStatus = ref('');
+const originalPubStatus = ref('');
+const isApprovedActive = computed(
+  () => originalStatus.value === 'approved' && originalPubStatus.value === 'active'
+);
 const loadingJob = ref(false);
 const submitting = ref(false);
 const pageError = ref('');
@@ -183,16 +191,19 @@ onMounted(async () => {
       const res = await jobApi.showOwn(route.params.jobId);
       const j = res.data?.job || res.data;
       originalStatus.value = j.review_status;
+      originalPubStatus.value = j.publication_status;
+
+      const source = j.has_pending_revision && j.pending_revision ? j.pending_revision : j;
 
       form.value = {
-        title: j.title || '',
-        description: j.description || '',
-        requirements_text: j.requirements_text || '',
-        job_group_id: j.job_group_id || null,
-        employment_type_id: j.employment_type_id || null,
-        work_mode_id: j.work_mode_id || null,
-        seniority_level_id: j.seniority_level_id || null,
-        expires_at: j.expires_at ? j.expires_at.substring(0, 10) : '',
+        title: source.title || '',
+        description: source.description || '',
+        requirements_text: source.requirements_text || '',
+        job_group_id: source.job_group_id || null,
+        employment_type_id: source.employment_type_id || null,
+        work_mode_id: source.work_mode_id || null,
+        seniority_level_id: source.seniority_level_id || null,
+        expires_at: source.expires_at ? source.expires_at.substring(0, 10) : '',
       };
     } catch (err) {
       pageError.value = err.message || 'Không thể tải tin tuyển dụng.';
@@ -285,6 +296,16 @@ const submitJobForm = async () => {
   font-size: 0.8125rem;
   color: #64748b;
   margin-bottom: 1rem;
+}
+
+.revision-info-banner {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  padding: 0.85rem 1rem;
+  border-radius: 0.5rem;
+  font-size: 0.875rem;
+  margin-bottom: 1.25rem;
 }
 
 .ai-skill-note {

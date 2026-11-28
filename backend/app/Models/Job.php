@@ -14,13 +14,21 @@ class Job extends Model
     protected $fillable = [
         'company_id', 'title', 'description', 'requirements_text', 
         'job_group_id', 'employment_type_id', 'work_mode_id', 
-        'seniority_level_id', 'expires_at'
+        'seniority_level_id', 'expires_at',
+        'pending_revision_payload', 'pending_revision_submitted_at', 'revision_rejection_reason',
     ];
 
     protected $casts = [
         'expires_at' => 'datetime',
         'reviewed_at' => 'datetime',
+        'pending_revision_payload' => 'array',
+        'pending_revision_submitted_at' => 'datetime',
     ];
+
+    public function hasPendingRevision(): bool
+    {
+        return !empty($this->pending_revision_payload);
+    }
 
     public function company()
     {

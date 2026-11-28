@@ -257,18 +257,23 @@ class JobTest extends TestCase
         // Verify job is publicly visible before edit
         $this->getJson("/api/v1/jobs/{$jobId}")->assertStatus(200);
 
-        // Company edits title / description -> automatically resets to pending / not_public
+        // Company edits title / description -> keeps approved / active public version and saves pending_revision
         Sanctum::actingAs($companyUser);
         $updateRes = $this->patchJson("/api/v1/company/jobs/{$jobId}", $this->validJobPayload($cat, [
             'title' => 'Updated Principal Laravel Architect',
         ]));
 
         $updateRes->assertStatus(200)
-            ->assertJsonPath('data.review_status', 'pending')
-            ->assertJsonPath('data.publication_status', 'not_public');
+            ->assertJsonPath('data.review_status', 'approved')
+            ->assertJsonPath('data.publication_status', 'active')
+            ->assertJsonPath('data.has_pending_revision', true)
+            ->assertJsonPath('data.pending_revision.title', 'Updated Principal Laravel Architect');
 
-        // Public detail must immediately return 404 after re-review reset
-        $this->getJson("/api/v1/jobs/{$jobId}")->assertStatus(404);
+        // Public detail must STILL return 200 with OLD title while revision is pending
+        $this->getJson("/api/v1/jobs/{$jobId}")
+            ->assertStatus(200)
+            ->assertJsonPath('data.title', 'Senior Backend Laravel Engineer')
+            ->assertJsonMissing(['pending_revision', 'has_pending_revision']);
     }
 
     /**
@@ -449,8 +454,20 @@ class JobTest extends TestCase
 
         $updateRes = $this->patchJson("/api/v1/company/jobs/{$jobId}", $updatePayload);
         $updateRes->assertStatus(200)
-            ->assertJsonPath('data.review_status', 'pending')
-            ->assertJsonPath('data.publication_status', 'not_public');
+            ->assertJsonPath('data.review_status', 'approved')
+            ->assertJsonPath('data.publication_status', 'active')
+            ->assertJsonPath('data.has_pending_revision', true);
+
+        // Live job_skills vẫn giữ nguyên kỹ năng cũ cho đến khi Admin duyệt bản sửa
+        $this->assertDatabaseHas('job_skills', [
+            'job_id'           => $jobId,
+            'skill_id'         => $cat['skillReq']->id,
+            'requirement_type' => 'required',
+        ]);
+
+        // Admin duyệt bản sửa -> đồng bộ job_skills mới
+        Sanctum::actingAs($admin);
+        $this->patchJson("/api/v1/admin/jobs/{$jobId}/review", ['decision' => 'approve'])->assertStatus(200);
 
         $this->assertDatabaseMissing('job_skills', [
             'job_id'   => $jobId,
@@ -461,5 +478,159 @@ class JobTest extends TestCase
             'skill_id'         => $cat['skillPref']->id,
             'requirement_type' => 'required',
         ]);
+    }
+
+    public function test_editing_approved_active_job_keeps_old_version_public_and_creates_pending_revision(): void
+    {
+        $cat = $this->seedCatalogFixtures();
+        [$companyUser] = $this->createCompanyActor('rev_keep@company.com', 'verified');
+        $admin = $this->createAdmin();
+
+        Sanctum::actingAs($companyUser);
+        $jobId = $this->postJson('/api/v1/company/jobs', $this->validJobPayload($cat, [
+            'title'       => 'Old Public Job Title',
+            'description' => 'Old public description.',
+        ]))->json('data.id');
+
+        Sanctum::actingAs($admin);
+        $this->patchJson("/api/v1/admin/jobs/{$jobId}/review", ['decision' => 'approve'])->assertStatus(200);
+
+        Sanctum::actingAs($companyUser);
+        $this->patchJson("/api/v1/company/jobs/{$jobId}", $this->validJobPayload($cat, [
+            'title'       => 'New Proposed Title',
+            'description' => 'New proposed description.',
+            'expires_at'  => now()->addDays(30)->toIso8601String(),
+        ]))->assertStatus(200)
+           ->assertJsonPath('data.review_status', 'approved')
+           ->assertJsonPath('data.publication_status', 'active')
+           ->assertJsonPath('data.has_pending_revision', true);
+
+        // Public API vẫn trả 200 với nội dung cũ, không lộ bản nháp
+        $this->getJson('/api/v1/jobs')
+            ->assertStatus(200)
+            ->assertJsonPath('data.items.0.title', 'Old Public Job Title');
+
+        $this->getJson("/api/v1/jobs/{$jobId}")
+            ->assertStatus(200)
+            ->assertJsonPath('data.title', 'Old Public Job Title')
+            ->assertJsonPath('data.description', 'Old public description.')
+            ->assertJsonMissing(['pending_revision', 'has_pending_revision']);
+
+        // Admin pending list chứa tin này với has_pending_revision = true
+        Sanctum::actingAs($admin);
+        $this->getJson('/api/v1/admin/jobs/pending')
+            ->assertStatus(200)
+            ->assertJsonPath('data.items.0.id', $jobId)
+            ->assertJsonPath('data.items.0.has_pending_revision', true);
+    }
+
+    public function test_admin_approve_revision_applies_new_content_and_keeps_job_active(): void
+    {
+        $cat = $this->seedCatalogFixtures();
+        [$companyUser] = $this->createCompanyActor('rev_approve@company.com', 'verified');
+        $admin = $this->createAdmin();
+
+        Sanctum::actingAs($companyUser);
+        $jobId = $this->postJson('/api/v1/company/jobs', $this->validJobPayload($cat, [
+            'title' => 'Initial Title',
+        ]))->json('data.id');
+
+        Sanctum::actingAs($admin);
+        $this->patchJson("/api/v1/admin/jobs/{$jobId}/review", ['decision' => 'approve'])->assertStatus(200);
+
+        Sanctum::actingAs($companyUser);
+        $this->patchJson("/api/v1/company/jobs/{$jobId}", $this->validJobPayload($cat, [
+            'title' => 'Approved Revised Title',
+        ]))->assertStatus(200);
+
+        Sanctum::actingAs($admin);
+        $this->patchJson("/api/v1/admin/jobs/{$jobId}/review", ['decision' => 'approve'])
+            ->assertStatus(200)
+            ->assertJsonPath('data.review_status', 'approved')
+            ->assertJsonPath('data.publication_status', 'active');
+
+        $this->getJson("/api/v1/jobs/{$jobId}")
+            ->assertStatus(200)
+            ->assertJsonPath('data.title', 'Approved Revised Title');
+
+        $job = Job::findOrFail($jobId);
+        $this->assertNull($job->pending_revision_payload);
+        $this->assertDatabaseHas('notifications', [
+            'user_id'    => $companyUser->id,
+            'event_type' => 'job.revision_approved',
+            'related_id' => $jobId,
+        ]);
+    }
+
+    public function test_admin_reject_revision_discards_draft_and_keeps_old_job_public(): void
+    {
+        $cat = $this->seedCatalogFixtures();
+        [$companyUser] = $this->createCompanyActor('rev_reject@company.com', 'verified');
+        $admin = $this->createAdmin();
+
+        Sanctum::actingAs($companyUser);
+        $jobId = $this->postJson('/api/v1/company/jobs', $this->validJobPayload($cat, [
+            'title' => 'Stable Public Title',
+        ]))->json('data.id');
+
+        Sanctum::actingAs($admin);
+        $this->patchJson("/api/v1/admin/jobs/{$jobId}/review", ['decision' => 'approve'])->assertStatus(200);
+
+        Sanctum::actingAs($companyUser);
+        $this->patchJson("/api/v1/company/jobs/{$jobId}", $this->validJobPayload($cat, [
+            'title' => 'Rejected Draft Title',
+        ]))->assertStatus(200);
+
+        Sanctum::actingAs($admin);
+        $this->patchJson("/api/v1/admin/jobs/{$jobId}/review", [
+            'decision' => 'reject',
+            'reason'   => 'Nội dung sửa chưa rõ',
+        ])->assertStatus(200);
+
+        $this->getJson("/api/v1/jobs/{$jobId}")
+            ->assertStatus(200)
+            ->assertJsonPath('data.title', 'Stable Public Title');
+
+        $job = Job::findOrFail($jobId);
+        $this->assertNull($job->pending_revision_payload);
+        $this->assertSame('Nội dung sửa chưa rõ', $job->revision_rejection_reason);
+        $this->assertDatabaseHas('notifications', [
+            'user_id'    => $companyUser->id,
+            'event_type' => 'job.revision_rejected',
+            'related_id' => $jobId,
+        ]);
+    }
+
+    public function test_closing_or_hiding_job_clears_pending_revision(): void
+    {
+        $cat = $this->seedCatalogFixtures();
+        [$companyUser] = $this->createCompanyActor('rev_clear@company.com', 'verified');
+        $admin = $this->createAdmin();
+
+        Sanctum::actingAs($companyUser);
+        $job1 = $this->postJson('/api/v1/company/jobs', $this->validJobPayload($cat))->json('data.id');
+        $job2 = $this->postJson('/api/v1/company/jobs', $this->validJobPayload($cat))->json('data.id');
+
+        Sanctum::actingAs($admin);
+        $this->patchJson("/api/v1/admin/jobs/{$job1}/review", ['decision' => 'approve'])->assertStatus(200);
+        $this->patchJson("/api/v1/admin/jobs/{$job2}/review", ['decision' => 'approve'])->assertStatus(200);
+
+        Sanctum::actingAs($companyUser);
+        $this->patchJson("/api/v1/company/jobs/{$job1}", $this->validJobPayload($cat, ['title' => 'Draft 1']))->assertStatus(200);
+        $this->patchJson("/api/v1/company/jobs/{$job2}", $this->validJobPayload($cat, ['title' => 'Draft 2']))->assertStatus(200);
+
+        // Đóng job1 -> xóa nháp
+        $this->postJson("/api/v1/company/jobs/{$job1}/close")->assertStatus(200);
+        $this->assertNull(Job::findOrFail($job1)->pending_revision_payload);
+
+        // Admin ẩn job2 -> xóa nháp
+        Sanctum::actingAs($admin);
+        $this->patchJson("/api/v1/admin/jobs/{$job2}/hide", ['reason' => 'Vi phạm'])->assertStatus(200);
+        $this->assertNull(Job::findOrFail($job2)->pending_revision_payload);
+
+        // Hàng chờ Admin không còn tin nào
+        $this->getJson('/api/v1/admin/jobs/pending')
+            ->assertStatus(200)
+            ->assertJsonCount(0, 'data.items');
     }
 }

@@ -10,7 +10,7 @@
           <span>📊</span> Dashboard
         </router-link>
         <router-link to="/admin/companies" class="nav-item" active-class="active">
-          <span>🏢</span> Duyệt Doanh nghiệp
+          <span>🏢</span> Các doanh nghiệp
         </router-link>
         <router-link to="/admin/jobs" class="nav-item" active-class="active">
           <span>📑</span> Kiểm duyệt Tin tuyển dụng
@@ -46,9 +46,7 @@
           <span class="role-pill">ADMIN</span>
         </div>
         <div class="header-right">
-          <router-link to="/candidate/notifications" class="notification-link">
-            🔔 Thông báo
-          </router-link>
+          <NotificationBell />
         </div>
       </header>
 
@@ -62,6 +60,7 @@
 <script setup>
 import { useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/authStore';
+import NotificationBell from '@/components/common/NotificationBell.vue';
 
 const router = useRouter();
 const authStore = useAuthStore();

@@ -13,13 +13,34 @@
       <div v-for="app in applications" :key="app.id" class="app-card">
         <div class="app-main">
           <div class="app-header-row">
-            <h3 class="job-title">{{ app.job_title || app.job?.title || 'Vị trí công việc' }}</h3>
+            <h3 class="job-title">
+              <router-link
+                v-if="app.job_publication_status === 'active'"
+                :to="`/jobs/${app.job_id}`"
+                class="job-title-link"
+              >
+                {{ app.job_title || app.job?.title || 'Vị trí công việc' }}
+              </router-link>
+              <span v-else class="job-title-disabled">
+                {{ app.job_title || app.job?.title || 'Vị trí công việc' }}
+                <span v-if="app.job_publication_status === 'hidden'" class="job-pub-tag hidden">Tin đã tạm ẩn</span>
+                <span v-else-if="app.job_publication_status === 'closed'" class="job-pub-tag closed">Tin đã đóng</span>
+              </span>
+            </h3>
             <span class="badge" :class="statusBadge(app.status)">
               {{ statusLabel(app.status) }}
             </span>
           </div>
 
           <p class="company-name">{{ app.company_name || app.job?.company?.company_name || 'Doanh nghiệp' }}</p>
+
+          <!-- Cảnh báo khi doanh nghiệp bị thu hồi xác minh -->
+          <div
+            v-if="isCompanyRevoked(app)"
+            class="company-revoked-alert"
+          >
+            ⚠️ Doanh nghiệp hiện đang tạm ngừng xác minh. Tiến trình xử lý hồ sơ có thể bị tạm hoãn — bạn vẫn có thể giữ hồ sơ hoặc chủ động rút đơn.
+          </div>
 
           <!-- Hiển thị thông tin CV đã nộp -->
           <div class="submitted-cv-row">
@@ -125,6 +146,10 @@ onMounted(loadApplications);
 
 const canWithdraw = (status) => WITHDRAWABLE_STATUSES.includes(status);
 
+const isCompanyRevoked = (app) =>
+  app.company_verification_status === 'unverified' &&
+  WITHDRAWABLE_STATUSES.includes(app.status);
+
 const statusLabel = (status) => {
   const map = {
     pending: 'Chờ xử lý',
@@ -191,6 +216,13 @@ const confirmWithdraw = async () => {
 .app-main { display: flex; flex-direction: column; gap: 0.35rem; flex: 1; }
 .app-header-row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .job-title { font-size: 1.05rem; font-weight: 700; color: #0f172a; margin: 0; }
+.job-title-link { color: #0f172a; text-decoration: none; }
+.job-title-link:hover { color: #2563eb; text-decoration: underline; }
+.job-title-disabled { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; color: #475569; }
+.job-pub-tag { font-size: 0.72rem; font-weight: 600; padding: 0.12rem 0.5rem; border-radius: 9999px; }
+.job-pub-tag.hidden { background: #fee2e2; color: #991b1b; }
+.job-pub-tag.closed { background: #f1f5f9; color: #64748b; }
+.company-revoked-alert { margin-top: 0.25rem; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; padding: 0.5rem 0.75rem; border-radius: 0.375rem; font-size: 0.8125rem; line-height: 1.4; }
 .company-name { font-size: 0.875rem; color: #475569; margin: 0; font-weight: 500; }
 .submitted-cv-row { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.25rem; font-size: 0.8125rem; }
 .cv-label { color: #64748b; font-weight: 500; }

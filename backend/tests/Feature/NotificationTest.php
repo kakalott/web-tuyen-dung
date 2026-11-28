@@ -427,4 +427,50 @@ class NotificationTest extends TestCase
         // Đảm bảo không phát sinh bất kỳ bản ghi notification rác nào
         $this->assertEquals($initialCount, Notification::count());
     }
+
+    public function test_admin_and_company_can_read_company_related_notifications(): void
+    {
+        $ctx = $this->seedActorsAndCatalog();
+        $service = app(\App\Services\NotificationService::class);
+
+        $service->notifyAdmins('company.verification_submitted', [
+            'content'      => 'Công ty mới gửi hồ sơ.',
+            'related_type' => 'company',
+            'related_id'   => $ctx['company']->id,
+        ]);
+
+        // Admin đọc và đánh dấu đã đọc
+        $adminRes = $this->actingAs($ctx['admin'], 'sanctum')
+            ->getJson('/api/v1/notifications?read_filter=unread');
+        $adminRes->assertStatus(200)
+            ->assertJsonPath('data.unread_count', 1)
+            ->assertJsonPath('data.items.0.related_type', 'company');
+
+        $notiId = $adminRes->json('data.items.0.id');
+        $this->actingAs($ctx['admin'], 'sanctum')
+            ->patchJson("/api/v1/notifications/{$notiId}/read")
+            ->assertStatus(200);
+
+        $this->actingAs($ctx['admin'], 'sanctum')
+            ->getJson('/api/v1/notifications')
+            ->assertStatus(200)
+            ->assertJsonPath('data.unread_count', 0);
+
+        // Company nhận thông báo và markAllRead
+        $service->notifyUser($ctx['companyUser']->id, 'company.verified', [
+            'content'      => 'Hồ sơ đã được xác minh.',
+            'related_type' => 'company',
+            'related_id'   => $ctx['company']->id,
+        ]);
+
+        $this->actingAs($ctx['companyUser'], 'sanctum')
+            ->getJson('/api/v1/notifications')
+            ->assertStatus(200)
+            ->assertJsonPath('data.unread_count', 1);
+
+        $this->actingAs($ctx['companyUser'], 'sanctum')
+            ->postJson('/api/v1/notifications/read-all')
+            ->assertStatus(200)
+            ->assertJsonPath('data.count_updated', 1);
+    }
 }
