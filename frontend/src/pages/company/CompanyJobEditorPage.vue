@@ -74,7 +74,17 @@
 
         <div class="form-group">
           <label>Hạn nộp hồ sơ</label>
-          <input type="date" v-model="form.expires_at" class="input-field" />
+          <input
+            type="date"
+            v-model="form.expires_at"
+            :min="minExpiresDate"
+            class="input-field"
+            :class="{ 'input-error': formErrors.expires_at }"
+          />
+          <span v-if="formErrors.expires_at" class="field-error">{{ formErrors.expires_at }}</span>
+          <span v-else-if="form.expires_at && form.expires_at < minExpiresDate" class="field-error">
+            Hạn nộp hiện tại đã qua hoặc trùng ngày hôm nay. Vui lòng chọn từ ngày mai trở đi hoặc xóa trắng để không giới hạn hạn nộp.
+          </span>
         </div>
       </div>
 
@@ -171,6 +181,12 @@ const isResubmitMode = computed(
     || originalPubStatus.value === 'hidden'
     || originalPubStatus.value === 'expired'
 );
+const minExpiresDate = computed(() => {
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(tomorrow.getDate())}`;
+});
 const loadingJob = ref(false);
 const submitting = ref(false);
 const pageError = ref('');

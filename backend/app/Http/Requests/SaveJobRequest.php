@@ -56,4 +56,12 @@ class SaveJobRequest extends FormRequest
             }
         });
     }
+
+    public function messages(): array
+    {
+        return [
+            'expires_at.date'  => 'Định dạng hạn nộp hồ sơ không hợp lệ.',
+            'expires_at.after' => 'Hạn nộp hồ sơ phải lớn hơn thời điểm hiện tại.',
+        ];
+    }
 }
