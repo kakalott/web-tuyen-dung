@@ -2,6 +2,7 @@
   <div class="verification-review">
     <h3 class="review-title">Trạng thái &amp; Xét duyệt</h3>
 
+
     <!-- Trạng thái ĐÃ XÁC MINH -->
     <div v-if="company.verification_status === 'verified'" class="state-box verified-box">
       <div class="state-badge verified">Đã xác minh</div>
